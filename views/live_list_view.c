@@ -5,11 +5,12 @@
 
 #define LIVE_LIST_VISIBLE_ROWS 4
 #define LIVE_LIST_ROW_HEIGHT   12
-#define LIVE_LIST_HEADER_H     12
+#define LIVE_LIST_HEADER_Y     11
+#define LIVE_LIST_START_Y      13
 
 typedef struct {
     char band[6];
-    char label[18];
+    char label[BEACON_LABEL_LEN];
     int8_t rssi;
 } LiveListRowSnapshot;
 
@@ -33,14 +34,42 @@ struct LiveListView {
     size_t scroll_offset;
 };
 
+/**
+ * Truncate src into dst so its rendered pixel width in the current canvas font
+ * never exceeds max_width_px. Guarantees zero text overlap on any label.
+ */
+static void fit_string_to_width(
+    Canvas* canvas,
+    const char* src,
+    char* dst,
+    size_t dst_size,
+    uint16_t max_width_px) {
+    if(!dst || dst_size == 0) return;
+    strlcpy(dst, src ? src : "", dst_size);
+
+    size_t len = strlen(dst);
+    if(canvas_string_width(canvas, dst) <= max_width_px) {
+        return;
+    }
+
+    while(len > 1) {
+        len--;
+        dst[len] = '\0';
+        if(len >= 2) {
+            dst[len - 1] = '.';
+        }
+        if(canvas_string_width(canvas, dst) <= max_width_px) {
+            return;
+        }
+    }
+}
+
 static void live_list_draw_cb(Canvas* canvas, void* model_ptr) {
     LiveListModel* m = model_ptr;
     canvas_clear(canvas);
 
-    /* Top inverted status header bar */
+    /* Clean light header bar with sharp 1px bottom divider (visually distinct from selected row) */
     canvas_set_color(canvas, ColorBlack);
-    canvas_draw_box(canvas, 0, 0, 128, LIVE_LIST_HEADER_H);
-    canvas_set_color(canvas, ColorWhite);
     canvas_set_font(canvas, FontSecondary);
 
     char header_left[36];
@@ -60,17 +89,17 @@ static void live_list_draw_cb(Canvas* canvas, void* model_ptr) {
     char header_right[16];
     snprintf(header_right, sizeof(header_right), "#%u", (unsigned)m->total_count);
 
-    canvas_draw_str(canvas, 2, 9, header_left);
-    canvas_draw_str_aligned(canvas, 126, 9, AlignRight, AlignBottom, header_right);
+    canvas_draw_str(canvas, 1, 8, header_left);
+    canvas_draw_str_aligned(canvas, 126, 8, AlignRight, AlignBottom, header_right);
+    canvas_draw_line(canvas, 0, LIVE_LIST_HEADER_Y, 127, LIVE_LIST_HEADER_Y);
 
-    /* List body */
-    canvas_set_color(canvas, ColorBlack);
+    /* Empty state with live RSSI bar */
     if(m->total_count == 0) {
         canvas_set_font(canvas, FontPrimary);
         canvas_draw_str_aligned(
             canvas,
             64,
-            23,
+            24,
             AlignCenter,
             AlignCenter,
             (m->status.state == ScanStateRunning) ? "Sweeping..." : "No Signals");
@@ -79,29 +108,30 @@ static void live_list_draw_cb(Canvas* canvas, void* model_ptr) {
         if(m->status.state == ScanStateRunning) {
             char rssi_line[24];
             snprintf(rssi_line, sizeof(rssi_line), "Live RSSI: %d dBm", (int)m->status.live_rssi);
-            canvas_draw_str_aligned(canvas, 64, 36, AlignCenter, AlignCenter, rssi_line);
+            canvas_draw_str_aligned(canvas, 64, 37, AlignCenter, AlignCenter, rssi_line);
 
             int clamped = m->status.live_rssi;
             if(clamped < -110) clamped = -110;
             if(clamped > -40) clamped = -40;
             uint8_t fill_w = (uint8_t)(((clamped + 110) * 80) / 70);
-            canvas_draw_frame(canvas, 24, 42, 80, 5);
+            canvas_draw_frame(canvas, 24, 43, 80, 5);
             if(fill_w > 0) {
-                canvas_draw_box(canvas, 24, 42, fill_w, 5);
+                canvas_draw_box(canvas, 24, 43, fill_w, 5);
             }
         }
-        canvas_draw_str_aligned(canvas, 64, 56, AlignCenter, AlignCenter, "< Menu   > Pause");
+        canvas_draw_str_aligned(canvas, 64, 57, AlignCenter, AlignCenter, "< Menu   > Pause");
         return;
     }
 
+    /* Scrollable findings list */
     canvas_set_font(canvas, FontSecondary);
     bool has_scrollbar = (m->total_count > LIVE_LIST_VISIBLE_ROWS);
-    uint8_t row_w = has_scrollbar ? 124 : 128;
+    uint8_t row_w = has_scrollbar ? 123 : 128;
 
     for(size_t i = 0; i < m->visible_count; i++) {
         size_t abs_idx = m->scroll_offset + i;
         bool is_sel = (abs_idx == m->selected_idx);
-        uint8_t y_top = (uint8_t)(LIVE_LIST_HEADER_H + 2 + i * LIVE_LIST_ROW_HEIGHT);
+        uint8_t y_top = (uint8_t)(LIVE_LIST_START_Y + i * LIVE_LIST_ROW_HEIGHT);
         uint8_t y_text = (uint8_t)(y_top + 9);
 
         if(is_sel) {
@@ -113,12 +143,25 @@ static void live_list_draw_cb(Canvas* canvas, void* model_ptr) {
         }
 
         const LiveListRowSnapshot* row = &m->rows[i];
-        canvas_draw_str(canvas, 2, y_text, row->band);
-        canvas_draw_str(canvas, 24, y_text, row->label);
 
+        /* Column 1: 3-digit band tag (e.g. "433") at x=2..17 */
+        canvas_draw_str(canvas, 2, y_text, row->band);
+
+        /* Column 3: RSSI right-aligned at row_w - 2 */
         char rssi_str[10];
         snprintf(rssi_str, sizeof(rssi_str), "%d", (int)row->rssi);
+        uint16_t rssi_w = canvas_string_width(canvas, rssi_str);
         canvas_draw_str_aligned(canvas, row_w - 2, y_text, AlignRight, AlignBottom, rssi_str);
+
+        /* Column 2: Label at x=23, pixel-fitted so it never collides with band or RSSI */
+        uint8_t label_x = 23;
+        uint16_t avail_w = 0;
+        if(row_w > (uint16_t)(label_x + rssi_w + 6)) {
+            avail_w = (uint16_t)(row_w - label_x - rssi_w - 6);
+        }
+        char fitted[BEACON_LABEL_LEN];
+        fit_string_to_width(canvas, row->label, fitted, sizeof(fitted), avail_w);
+        canvas_draw_str(canvas, label_x, y_text, fitted);
     }
 
     if(has_scrollbar) {
@@ -126,8 +169,8 @@ static void live_list_draw_cb(Canvas* canvas, void* model_ptr) {
         elements_scrollbar_pos(
             canvas,
             127,
-            LIVE_LIST_HEADER_H + 2,
-            64 - (LIVE_LIST_HEADER_H + 2),
+            LIVE_LIST_START_Y,
+            64 - LIVE_LIST_START_Y,
             m->selected_idx,
             m->total_count);
     }
@@ -271,17 +314,12 @@ void live_list_view_refresh(
                 size_t idx = instance->scroll_offset + i;
                 if(idx >= total) break;
                 const BeaconFinding* f = &store->items[idx];
-                snprintf(
+                strlcpy(
                     m->rows[i].band,
-                    sizeof(m->rows[i].band),
-                    "[%s]",
-                    frequency_band_tag(f->frequency_hz));
+                    frequency_band_tag(f->frequency_hz),
+                    sizeof(m->rows[i].band));
                 m->rows[i].rssi = f->rssi_last;
                 strlcpy(m->rows[i].label, f->label, sizeof(m->rows[i].label));
-                if(strlen(m->rows[i].label) > 13) {
-                    m->rows[i].label[12] = '.';
-                    m->rows[i].label[13] = '\0';
-                }
                 m->visible_count++;
             }
         },
