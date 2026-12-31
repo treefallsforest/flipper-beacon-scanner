@@ -2,7 +2,7 @@
 
 A passive multi-band Sub-GHz RF scanner for the Flipper Zero, written in C using the official Flipper Zero SDK (`Furi`, `GUI ViewDispatcher`, `SubGhz`, `Storage`, and `Notification` APIs).
 
-The application sequentially sweeps all major Sub-GHz frequency and modulation bands (`315 MHz`, `433.92 MHz`, `868.35 MHz`, and `915 MHz`) in a background thread, collects deduplicated findings into a live browsable list, plays distinct frequency-coded audio and RGB LED alerts so you can identify the active band by ear, and logs all discoveries to CSV on the SD card. Because it uses only the Sub-GHz radio, your Flipper Zero's Bluetooth connection remains completely undisturbed.
+The application sequentially sweeps all major Sub-GHz frequency and modulation bands (`315 MHz`, `433.92 MHz`, `868.35 MHz`, and `915 MHz`) in a background thread, collects deduplicated findings into a live browsable list, plays distinct frequency-coded audio and RGB LED alerts so you can identify the active band by ear, and logs all discoveries to CSV on the SD card.
 
 ---
 
@@ -39,7 +39,7 @@ Each Sub-GHz band has its own distinct melody and RGB LED color so you immediate
 - Backlight wakes on new findings with an optional short vibration pulse. `Sound Alerts`, `Repeat Beep` (to mute/unmute repeated hits of already-seen signals), and `Vibro` can all be toggled independently in Settings.
 
 ### 4. Multi-View GUI (`views/`)
-- **Live List View**: Inverted status bar showing active band, remaining dwell countdown, and unique count (`#N`), with a scrollable list (`[315]`/`[433]`/`[868]`/`[915]` | label | RSSI) browsable freely while scanning continues. When empty, displays a **live RSSI readout and signal bar** so you can verify RF reception in real time.
+- **Live List View**: Clean header bar with a 1 px divider showing active band, remaining dwell countdown, and unique count (`#N`), paired with a scrollable list (`315`/`433`/`868`/`915` | pixel-fitted label | RSSI) browsable freely while scanning continues. When empty, displays a **live RSSI readout and signal bar** so you can verify RF reception in real time.
 - **Detail View (`OK`)**: Scrollable `TextBox` showing protocol, frequency, modulation, latest & peak RSSI, hit count, timestamp, decoded info, and hash. Pressing `Back` returns to the live list without stopping the scan.
 - **Settings Menu (`Left`)**: Control scan state (`Running`/`Paused`/`Stopped`), dwell time, RF threshold (`-90dB` to `-65dB`), individual band toggles (`315.00 AM`, `433.92 AM`, `433.92 FM`, `868.35 AM`, `868.35 FM`, `915.00 FM`), `Sound Alerts`, `Repeat Beep`, `Vibro`, `SD Logging`, and `Clear List`.
 
