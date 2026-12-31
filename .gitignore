@@ -1,0 +1,15 @@
+# IDE / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Build artifacts (keep prebuilt dist/beacon_sweep.fap tracked)
+dist/debug/
+*.elf
+*.o
+*.d
+*.map
+*.bin
+*.dfu
+__pycache__/

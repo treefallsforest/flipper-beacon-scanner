@@ -1,0 +1,18 @@
+App(
+    appid="beacon_sweep",
+    name="Sub-GHz Beacon Sweep",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="beacon_sweep_app",
+    stack_size=4 * 1024,
+    fap_category="Sub-GHz",
+    fap_icon="beacon_sweep_10px.png",
+    fap_version="1.0",
+    fap_author="treefallsforest",
+    fap_description="Passive multi-band Sub-GHz scanner (315/433/868/915 MHz) with band-specific audio/LED alerts, live list, and SD CSV logging",
+    requires=[
+        "gui",
+        "subghz",
+        "storage",
+        "notification",
+    ],
+)
