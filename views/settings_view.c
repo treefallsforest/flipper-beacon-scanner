@@ -24,6 +24,7 @@ enum {
     SettingsRow868Fm,
     SettingsRow915Fm,
     SettingsRowSound,
+    SettingsRowRepeatSound,
     SettingsRowVibro,
     SettingsRowSdLog,
     SettingsRowClearList,
@@ -36,6 +37,7 @@ struct SettingsView {
     VariableItem* item_rf_thresh;
     VariableItem* item_band[ScanTargetCount];
     VariableItem* item_sound;
+    VariableItem* item_repeat_sound;
     VariableItem* item_vibro;
     VariableItem* item_sd_log;
     VariableItem* item_clear;
@@ -135,6 +137,17 @@ static void settings_sound_changed(VariableItem* item) {
     }
 }
 
+static void settings_repeat_sound_changed(VariableItem* item) {
+    SettingsView* instance = variable_item_get_context(item);
+    uint8_t idx = variable_item_get_current_value_index(item);
+    bool enabled = (idx != 0);
+    instance->config.repeat_sound_enabled = enabled;
+    variable_item_set_current_value_text(item, k_on_off_labels[enabled ? 1 : 0]);
+    if(instance->callbacks.on_config_change) {
+        instance->callbacks.on_config_change(&instance->config, instance->cb_context);
+    }
+}
+
 static void settings_vibro_changed(VariableItem* item) {
     SettingsView* instance = variable_item_get_context(item);
     uint8_t idx = variable_item_get_current_value_index(item);
@@ -210,6 +223,8 @@ SettingsView* settings_view_alloc(const BeaconSweepConfig* initial_config) {
         variable_item_list_add(instance->list, "915.00 FM", 2, settings_915_fm_changed, instance);
     instance->item_sound =
         variable_item_list_add(instance->list, "Sound Alerts", 2, settings_sound_changed, instance);
+    instance->item_repeat_sound = variable_item_list_add(
+        instance->list, "Repeat Beep", 2, settings_repeat_sound_changed, instance);
     instance->item_vibro =
         variable_item_list_add(instance->list, "Vibro", 2, settings_vibro_changed, instance);
     instance->item_sd_log =
@@ -271,6 +286,10 @@ void settings_view_sync_state(
     uint8_t snd_v = instance->config.sound_enabled ? 1 : 0;
     variable_item_set_current_value_index(instance->item_sound, snd_v);
     variable_item_set_current_value_text(instance->item_sound, k_on_off_labels[snd_v]);
+
+    uint8_t rep_v = instance->config.repeat_sound_enabled ? 1 : 0;
+    variable_item_set_current_value_index(instance->item_repeat_sound, rep_v);
+    variable_item_set_current_value_text(instance->item_repeat_sound, k_on_off_labels[rep_v]);
 
     uint8_t vib_v = instance->config.vibro_enabled ? 1 : 0;
     variable_item_set_current_value_index(instance->item_vibro, vib_v);

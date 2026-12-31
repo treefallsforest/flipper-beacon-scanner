@@ -69,7 +69,12 @@ static void scanner_process_finding(ScannerEngine* engine, BeaconFinding* findin
 
     if(engine->notifier) {
         beacon_notifier_alert_finding(
-            engine->notifier, finding, is_new, cfg.sound_enabled, cfg.vibro_enabled);
+            engine->notifier,
+            finding,
+            is_new,
+            cfg.sound_enabled,
+            cfg.repeat_sound_enabled,
+            cfg.vibro_enabled);
     }
 
     if(engine->logger && (is_new || (hit_count % 5 == 0))) {

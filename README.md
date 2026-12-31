@@ -36,12 +36,12 @@ Each Sub-GHz band has its own distinct melody and RGB LED color so you immediate
 
 - Rate-limited alert cooldown (`250 ms` for new findings, `1200 ms` for repeat hits) prevents speaker spam.
 - Subtle hardware LED blink indicates the currently scanned band and resets cleanly on pause/stop/exit.
-- Backlight wakes on new findings with an optional short vibration pulse. Both `Sound Alerts` and `Vibro` can be toggled in Settings.
+- Backlight wakes on new findings with an optional short vibration pulse. `Sound Alerts`, `Repeat Beep` (to mute/unmute repeated hits of already-seen signals), and `Vibro` can all be toggled independently in Settings.
 
 ### 4. Multi-View GUI (`views/`)
 - **Live List View**: Inverted status bar showing active band, remaining dwell countdown, and unique count (`#N`), with a scrollable list (`[315]`/`[433]`/`[868]`/`[915]` | label | RSSI) browsable freely while scanning continues. When empty, displays a **live RSSI readout and signal bar** so you can verify RF reception in real time.
 - **Detail View (`OK`)**: Scrollable `TextBox` showing protocol, frequency, modulation, latest & peak RSSI, hit count, timestamp, decoded info, and hash. Pressing `Back` returns to the live list without stopping the scan.
-- **Settings Menu (`Left`)**: Control scan state (`Running`/`Paused`/`Stopped`), dwell time, RF threshold (`-90dB` to `-65dB`), individual band toggles (`315.00 AM`, `433.92 AM`, `433.92 FM`, `868.35 AM`, `868.35 FM`, `915.00 FM`), `Sound Alerts`, `Vibro`, `SD Logging`, and `Clear List`.
+- **Settings Menu (`Left`)**: Control scan state (`Running`/`Paused`/`Stopped`), dwell time, RF threshold (`-90dB` to `-65dB`), individual band toggles (`315.00 AM`, `433.92 AM`, `433.92 FM`, `868.35 AM`, `868.35 FM`, `915.00 FM`), `Sound Alerts`, `Repeat Beep`, `Vibro`, `SD Logging`, and `Clear List`.
 
 ### 5. SD Card CSV Logging & Fault Recovery (`logger.c`, `scanner_engine.c`)
 - **Timestamped CSV Output**: Logs to `/ext/apps_data/beacon_sweep/log_YYYYMMDD_HHMMSS.csv` with columns:

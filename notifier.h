@@ -21,6 +21,7 @@ void beacon_notifier_alert_finding(
     const BeaconFinding* finding,
     bool is_new,
     bool sound_enabled,
+    bool repeat_sound_enabled,
     bool vibro_enabled);
 
 /**

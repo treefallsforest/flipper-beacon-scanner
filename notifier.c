@@ -233,8 +233,14 @@ void beacon_notifier_alert_finding(
     const BeaconFinding* finding,
     bool is_new,
     bool sound_enabled,
+    bool repeat_sound_enabled,
     bool vibro_enabled) {
     if(!notifier || !notifier->notifications || !finding) return;
+
+    /* If repeat hits are muted, skip alert completely for existing findings */
+    if(!is_new && (!sound_enabled || !repeat_sound_enabled)) {
+        return;
+    }
 
     uint32_t now = furi_get_tick();
     uint32_t cooldown = is_new ? ALERT_COOLDOWN_NEW_MS : ALERT_COOLDOWN_REPEAT_MS;
