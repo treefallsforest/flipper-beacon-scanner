@@ -176,8 +176,6 @@ static void scanner_stop_subghz(ScannerEngine* engine) {
     if(engine->subghz_device) {
         subghz_devices_idle(engine->subghz_device);
         subghz_devices_sleep(engine->subghz_device);
-        subghz_devices_end(engine->subghz_device);
-        engine->subghz_device = NULL;
     }
     if(engine->subghz_receiver) {
         subghz_receiver_free(engine->subghz_receiver);
@@ -187,37 +185,18 @@ static void scanner_stop_subghz(ScannerEngine* engine) {
         subghz_environment_free(engine->subghz_env);
         engine->subghz_env = NULL;
     }
-    subghz_devices_deinit();
     engine->subghz_active = false;
-    FURI_LOG_I(TAG, "SubGHz stopped and deinitialized");
+    FURI_LOG_I(TAG, "SubGHz band stopped");
 }
 
 static bool scanner_start_subghz(ScannerEngine* engine, ScanTargetId target) {
-    if(target >= ScanTargetCount) return false;
+    if(target >= ScanTargetCount || !engine->subghz_device) return false;
     const SubGhzTargetSpec* spec = &k_subghz_specs[target];
 
     scanner_stop_subghz(engine);
 
-    subghz_devices_init();
-    engine->subghz_device = subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME);
-    if(!engine->subghz_device) {
-        FURI_LOG_E(TAG, "Failed to get internal CC1101 device");
-        subghz_devices_deinit();
-        return false;
-    }
-
-    if(!subghz_devices_begin(engine->subghz_device)) {
-        FURI_LOG_E(TAG, "subghz_devices_begin failed");
-        engine->subghz_device = NULL;
-        subghz_devices_deinit();
-        return false;
-    }
-
     if(!subghz_devices_is_frequency_valid(engine->subghz_device, spec->frequency_hz)) {
         FURI_LOG_E(TAG, "Invalid SubGHz frequency: %lu", (unsigned long)spec->frequency_hz);
-        subghz_devices_end(engine->subghz_device);
-        engine->subghz_device = NULL;
-        subghz_devices_deinit();
         return false;
     }
 
@@ -271,6 +250,17 @@ static bool scanner_find_next_target(
 static int32_t scanner_worker_thread(void* context) {
     ScannerEngine* engine = context;
     ScanTargetId next_search_start = ScanTargetSub433Am;
+
+    /* Initialize internal CC1101 device once for the lifetime of the scanner thread.
+     * Note: for cc1101_int, interconnect->begin is NULL so subghz_devices_begin()
+     * returns false even though the internal radio is ready; do not abort on it. */
+    subghz_devices_init();
+    engine->subghz_device = subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME);
+    if(engine->subghz_device) {
+        subghz_devices_begin(engine->subghz_device);
+    } else {
+        FURI_LOG_E(TAG, "Internal CC1101 device not found");
+    }
 
     while(!engine->exit_requested) {
         scanner_drain_queue(engine);
@@ -402,6 +392,12 @@ static int32_t scanner_worker_thread(void* context) {
 
     scanner_stop_subghz(engine);
     scanner_drain_queue(engine);
+
+    if(engine->subghz_device) {
+        subghz_devices_end(engine->subghz_device);
+        engine->subghz_device = NULL;
+    }
+    subghz_devices_deinit();
     return 0;
 }
 
