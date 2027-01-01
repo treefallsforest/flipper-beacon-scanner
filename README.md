@@ -114,4 +114,4 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Legal Notice
 
-This software is for educational and personal backup purposes only. Ensure you comply with local laws and only use it with tags and data you own.
+This software is a passive receive-only RF scanner intended for educational, research, and personal diagnostic purposes. Ensure you comply with local radio and privacy regulations when monitoring RF signals.
