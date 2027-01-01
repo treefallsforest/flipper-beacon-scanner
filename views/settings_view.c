@@ -13,23 +13,16 @@ static const char* k_thresh_labels[] = {"-90dB", "-85dB", "-82dB", "-78dB", "-72
 static const char* k_scan_state_labels[] = {"Stopped", "Running", "Paused"};
 static const char* k_on_off_labels[] = {"OFF", "ON"};
 
-enum {
-    SettingsRowScan = 0,
-    SettingsRowDwell,
-    SettingsRowRawDetect,
-    SettingsRowRfThresh,
-    SettingsRow315Am,
-    SettingsRow433Am,
-    SettingsRow433Fm,
-    SettingsRow868Am,
-    SettingsRow868Fm,
-    SettingsRow915Fm,
-    SettingsRowSound,
-    SettingsRowRepeatSound,
-    SettingsRowVibro,
-    SettingsRowSdLog,
-    SettingsRowClearList,
-};
+#define SETTINGS_ROW_SCAN       0u
+#define SETTINGS_ROW_DWELL      1u
+#define SETTINGS_ROW_RAW_DETECT 2u
+#define SETTINGS_ROW_RF_THRESH  3u
+#define SETTINGS_ROW_BANDS_BASE 4u
+#define SETTINGS_ROW_SOUND      (SETTINGS_ROW_BANDS_BASE + ScanTargetCount)
+#define SETTINGS_ROW_REPEAT     (SETTINGS_ROW_SOUND + 1u)
+#define SETTINGS_ROW_VIBRO      (SETTINGS_ROW_SOUND + 2u)
+#define SETTINGS_ROW_SD_LOG     (SETTINGS_ROW_SOUND + 3u)
+#define SETTINGS_ROW_CLEAR      (SETTINGS_ROW_SOUND + 4u)
 
 struct SettingsView {
     VariableItemList* list;
@@ -109,34 +102,20 @@ static void settings_rf_thresh_changed(VariableItem* item) {
     }
 }
 
-static void settings_band_changed_common(VariableItem* item, ScanTargetId target) {
+static void settings_band_changed(VariableItem* item) {
     SettingsView* instance = variable_item_get_context(item);
-    uint8_t idx = variable_item_get_current_value_index(item);
-    bool enabled = (idx != 0);
-    instance->config.target_enabled[target] = enabled;
-    variable_item_set_current_value_text(item, k_on_off_labels[enabled ? 1 : 0]);
-    if(instance->callbacks.on_config_change) {
-        instance->callbacks.on_config_change(&instance->config, instance->cb_context);
+    for(size_t i = 0; i < ScanTargetCount; i++) {
+        if(instance->item_band[i] == item) {
+            uint8_t idx = variable_item_get_current_value_index(item);
+            bool enabled = (idx != 0);
+            instance->config.target_enabled[i] = enabled;
+            variable_item_set_current_value_text(item, k_on_off_labels[enabled ? 1 : 0]);
+            if(instance->callbacks.on_config_change) {
+                instance->callbacks.on_config_change(&instance->config, instance->cb_context);
+            }
+            return;
+        }
     }
-}
-
-static void settings_315_am_changed(VariableItem* item) {
-    settings_band_changed_common(item, ScanTargetSub315Am);
-}
-static void settings_433_am_changed(VariableItem* item) {
-    settings_band_changed_common(item, ScanTargetSub433Am);
-}
-static void settings_433_fm_changed(VariableItem* item) {
-    settings_band_changed_common(item, ScanTargetSub433Fm);
-}
-static void settings_868_am_changed(VariableItem* item) {
-    settings_band_changed_common(item, ScanTargetSub868Am);
-}
-static void settings_868_fm_changed(VariableItem* item) {
-    settings_band_changed_common(item, ScanTargetSub868Fm);
-}
-static void settings_915_fm_changed(VariableItem* item) {
-    settings_band_changed_common(item, ScanTargetSub915Fm);
 }
 
 static void settings_sound_changed(VariableItem* item) {
@@ -185,11 +164,11 @@ static void settings_sd_log_changed(VariableItem* item) {
 
 static void settings_enter_cb(void* context, uint32_t index) {
     SettingsView* instance = context;
-    if(index == SettingsRowClearList) {
+    if(index == SETTINGS_ROW_CLEAR) {
         if(instance->callbacks.on_clear_list) {
             instance->callbacks.on_clear_list(instance->cb_context);
         }
-    } else if(index == SettingsRowScan) {
+    } else if(index == SETTINGS_ROW_SCAN) {
         ScanState next =
             (instance->scan_state == ScanStateRunning) ? ScanStatePaused : ScanStateRunning;
         instance->scan_state = next;
@@ -224,18 +203,16 @@ SettingsView* settings_view_alloc(const BeaconSweepConfig* initial_config) {
         instance->list, "RAW Detect", 2, settings_raw_detect_changed, instance);
     instance->item_rf_thresh = variable_item_list_add(
         instance->list, "RF Thresh", THRESH_OPTION_COUNT, settings_rf_thresh_changed, instance);
-    instance->item_band[ScanTargetSub315Am] =
-        variable_item_list_add(instance->list, "315.00 AM", 2, settings_315_am_changed, instance);
-    instance->item_band[ScanTargetSub433Am] =
-        variable_item_list_add(instance->list, "433.92 AM", 2, settings_433_am_changed, instance);
-    instance->item_band[ScanTargetSub433Fm] =
-        variable_item_list_add(instance->list, "433.92 FM", 2, settings_433_fm_changed, instance);
-    instance->item_band[ScanTargetSub868Am] =
-        variable_item_list_add(instance->list, "868.35 AM", 2, settings_868_am_changed, instance);
-    instance->item_band[ScanTargetSub868Fm] =
-        variable_item_list_add(instance->list, "868.35 FM", 2, settings_868_fm_changed, instance);
-    instance->item_band[ScanTargetSub915Fm] =
-        variable_item_list_add(instance->list, "915.00 FM", 2, settings_915_fm_changed, instance);
+
+    for(size_t i = 0; i < ScanTargetCount; i++) {
+        instance->item_band[i] = variable_item_list_add(
+            instance->list,
+            scan_target_short_name((ScanTargetId)i),
+            2,
+            settings_band_changed,
+            instance);
+    }
+
     instance->item_sound =
         variable_item_list_add(instance->list, "Sound Alerts", 2, settings_sound_changed, instance);
     instance->item_repeat_sound = variable_item_list_add(

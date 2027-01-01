@@ -19,12 +19,17 @@
 #define BEACON_SUB_SAVE_DIR    "/ext/subghz"
 
 typedef enum {
-    ScanTargetSub315Am = 0,
-    ScanTargetSub433Am,
-    ScanTargetSub433Fm,
-    ScanTargetSub868Am,
-    ScanTargetSub868Fm,
-    ScanTargetSub915Fm,
+    ScanTargetSub315Am650 = 0,
+    ScanTargetSub43342Am650,
+    ScanTargetSub43392Am650,
+    ScanTargetSub43392Am270,
+    ScanTargetSub43392Fm238,
+    ScanTargetSub43392Fm476,
+    ScanTargetSub86835Am650,
+    ScanTargetSub86835Fm238,
+    ScanTargetSub86835Fm476,
+    ScanTargetSub86880Fm238,
+    ScanTargetSub91500Fm476,
     ScanTargetCount,
 } ScanTargetId;
 
@@ -72,18 +77,28 @@ typedef struct {
 
 static inline const char* scan_target_short_name(ScanTargetId id) {
     switch(id) {
-    case ScanTargetSub315Am:
-        return "315.00 AM";
-    case ScanTargetSub433Am:
-        return "433.92 AM";
-    case ScanTargetSub433Fm:
-        return "433.92 FM";
-    case ScanTargetSub868Am:
-        return "868.35 AM";
-    case ScanTargetSub868Fm:
-        return "868.35 FM";
-    case ScanTargetSub915Fm:
-        return "915.00 FM";
+    case ScanTargetSub315Am650:
+        return "315.00 AM650";
+    case ScanTargetSub43342Am650:
+        return "433.42 AM650";
+    case ScanTargetSub43392Am650:
+        return "433.92 AM650";
+    case ScanTargetSub43392Am270:
+        return "433.92 AM270";
+    case ScanTargetSub43392Fm238:
+        return "433.92 FM238";
+    case ScanTargetSub43392Fm476:
+        return "433.92 FM476";
+    case ScanTargetSub86835Am650:
+        return "868.35 AM650";
+    case ScanTargetSub86835Fm238:
+        return "868.35 FM238";
+    case ScanTargetSub86835Fm476:
+        return "868.35 FM476";
+    case ScanTargetSub86880Fm238:
+        return "868.80 FM238";
+    case ScanTargetSub91500Fm476:
+        return "915.00 FM476";
     default:
         return "IDLE";
     }

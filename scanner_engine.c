@@ -31,18 +31,46 @@ typedef struct {
 } SubGhzTargetSpec;
 
 static const SubGhzTargetSpec k_subghz_specs[ScanTargetCount] = {
-    [ScanTargetSub315Am] =
+    [ScanTargetSub315Am650] =
         {315000000UL, FuriHalSubGhzPresetOok650Async, "AM650", "FuriHalSubGhzPresetOok650Async"},
-    [ScanTargetSub433Am] =
+    [ScanTargetSub43342Am650] =
+        {433420000UL, FuriHalSubGhzPresetOok650Async, "AM650", "FuriHalSubGhzPresetOok650Async"},
+    [ScanTargetSub43392Am650] =
         {433920000UL, FuriHalSubGhzPresetOok650Async, "AM650", "FuriHalSubGhzPresetOok650Async"},
-    [ScanTargetSub433Fm] =
-        {433920000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476", "FuriHalSubGhzPreset2FSKDev476Async"},
-    [ScanTargetSub868Am] =
+    [ScanTargetSub43392Am270] =
+        {433920000UL, FuriHalSubGhzPresetOok270Async, "AM270", "FuriHalSubGhzPresetOok270Async"},
+    [ScanTargetSub43392Fm238] =
+        {433920000UL,
+         FuriHalSubGhzPreset2FSKDev238Async,
+         "FM238",
+         "FuriHalSubGhzPreset2FSKDev238Async"},
+    [ScanTargetSub43392Fm476] =
+        {433920000UL,
+         FuriHalSubGhzPreset2FSKDev476Async,
+         "FM476",
+         "FuriHalSubGhzPreset2FSKDev476Async"},
+    [ScanTargetSub86835Am650] =
         {868350000UL, FuriHalSubGhzPresetOok650Async, "AM650", "FuriHalSubGhzPresetOok650Async"},
-    [ScanTargetSub868Fm] =
-        {868350000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476", "FuriHalSubGhzPreset2FSKDev476Async"},
-    [ScanTargetSub915Fm] =
-        {915000000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476", "FuriHalSubGhzPreset2FSKDev476Async"},
+    [ScanTargetSub86835Fm238] =
+        {868350000UL,
+         FuriHalSubGhzPreset2FSKDev238Async,
+         "FM238",
+         "FuriHalSubGhzPreset2FSKDev238Async"},
+    [ScanTargetSub86835Fm476] =
+        {868350000UL,
+         FuriHalSubGhzPreset2FSKDev476Async,
+         "FM476",
+         "FuriHalSubGhzPreset2FSKDev476Async"},
+    [ScanTargetSub86880Fm238] =
+        {868800000UL,
+         FuriHalSubGhzPreset2FSKDev238Async,
+         "FM238",
+         "FuriHalSubGhzPreset2FSKDev238Async"},
+    [ScanTargetSub91500Fm476] =
+        {915000000UL,
+         FuriHalSubGhzPreset2FSKDev476Async,
+         "FM476",
+         "FuriHalSubGhzPreset2FSKDev476Async"},
 };
 
 struct ScannerEngine {
@@ -66,7 +94,7 @@ struct ScannerEngine {
     volatile ScanTargetId active_subghz_target;
     volatile int8_t cached_subghz_rssi;
     volatile uint32_t last_subghz_decode_tick;
-    bool subghz_active;
+    bool subghz_rx_active;
 
     /* Heap-resident scratch buffer for SubGhzWorker callback (keeps worker stack tiny) */
     BeaconFinding cb_finding_scratch;
@@ -203,53 +231,36 @@ static void subghz_rx_decoded_cb(
     furi_message_queue_put(engine->finding_queue, finding, 0);
 }
 
-static void scanner_stop_subghz(ScannerEngine* engine) {
-    if(!engine->subghz_active) return;
-
+/**
+ * Initialize Sub-GHz device, environment (with KeeLoq keystores & rainbow tables),
+ * receiver, and worker ONCE for the scanner session to avoid repeated heap churn
+ * and SD card I/O between bands. Gracefully tolerates missing SD card or assets.
+ */
+static void scanner_init_subghz_stack(ScannerEngine* engine) {
+    subghz_devices_init();
+    engine->subghz_device = subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME);
     if(engine->subghz_device) {
-        subghz_devices_stop_async_rx(engine->subghz_device);
+        /* For cc1101_int, interconnect->begin is NULL (returns false); safe to call */
+        subghz_devices_begin(engine->subghz_device);
+    } else {
+        FURI_LOG_E(TAG, "Internal CC1101 device not found");
+        return;
     }
-    if(engine->subghz_worker) {
-        if(subghz_worker_is_running(engine->subghz_worker)) {
-            subghz_worker_stop(engine->subghz_worker);
-        }
-        subghz_worker_free(engine->subghz_worker);
-        engine->subghz_worker = NULL;
-    }
-    if(engine->subghz_device) {
-        subghz_devices_idle(engine->subghz_device);
-        subghz_devices_sleep(engine->subghz_device);
-    }
-    if(engine->subghz_receiver) {
-        subghz_receiver_free(engine->subghz_receiver);
-        engine->subghz_receiver = NULL;
-    }
-    if(engine->subghz_env) {
-        subghz_environment_free(engine->subghz_env);
-        engine->subghz_env = NULL;
-    }
-    engine->subghz_active = false;
-    FURI_LOG_I(TAG, "SubGHz band stopped");
-}
-
-static bool scanner_start_subghz(ScannerEngine* engine, ScanTargetId target) {
-    if(target >= ScanTargetCount || !engine->subghz_device) return false;
-    const SubGhzTargetSpec* spec = &k_subghz_specs[target];
-
-    scanner_stop_subghz(engine);
-
-    if(!subghz_devices_is_frequency_valid(engine->subghz_device, spec->frequency_hz)) {
-        FURI_LOG_E(TAG, "Invalid SubGHz frequency: %lu", (unsigned long)spec->frequency_hz);
-        return false;
-    }
-
-    subghz_devices_reset(engine->subghz_device);
-    subghz_devices_load_preset(engine->subghz_device, spec->preset, NULL);
-    subghz_devices_set_frequency(engine->subghz_device, spec->frequency_hz);
-    subghz_devices_flush_rx(engine->subghz_device);
 
     engine->subghz_env = subghz_environment_alloc();
     subghz_environment_set_protocol_registry(engine->subghz_env, &subghz_protocol_registry);
+
+    /* Load KeeLoq manufacturer keystores & rainbow tables if present on SD card */
+    if(!subghz_environment_load_keystore(engine->subghz_env, SUBGHZ_KEYSTORE_DIR_NAME)) {
+        FURI_LOG_W(TAG, "Default KeeLoq keystore not loaded (SD missing or absent)");
+    }
+    subghz_environment_load_keystore(engine->subghz_env, SUBGHZ_KEYSTORE_DIR_USER_NAME);
+    subghz_environment_set_came_atomo_rainbow_table_file_name(
+        engine->subghz_env, SUBGHZ_CAME_ATOMO_DIR_NAME);
+    subghz_environment_set_alutech_at_4n_rainbow_table_file_name(
+        engine->subghz_env, SUBGHZ_ALUTECH_AT_4N_DIR_NAME);
+    subghz_environment_set_nice_flor_s_rainbow_table_file_name(
+        engine->subghz_env, SUBGHZ_NICE_FLOR_S_DIR_NAME);
 
     engine->subghz_receiver = subghz_receiver_alloc_init(engine->subghz_env);
     subghz_receiver_set_filter(engine->subghz_receiver, SubGhzProtocolFlag_Decodable);
@@ -260,6 +271,68 @@ static bool scanner_start_subghz(ScannerEngine* engine, ScanTargetId target) {
     subghz_worker_set_pair_callback(
         engine->subghz_worker, (SubGhzWorkerPairCallback)subghz_receiver_decode);
     subghz_worker_set_context(engine->subghz_worker, engine->subghz_receiver);
+}
+
+static void scanner_stop_band_rx(ScannerEngine* engine) {
+    if(!engine->subghz_rx_active) return;
+
+    if(engine->subghz_device) {
+        subghz_devices_stop_async_rx(engine->subghz_device);
+    }
+    if(engine->subghz_worker && subghz_worker_is_running(engine->subghz_worker)) {
+        subghz_worker_stop(engine->subghz_worker);
+    }
+    if(engine->subghz_device) {
+        subghz_devices_idle(engine->subghz_device);
+        subghz_devices_sleep(engine->subghz_device);
+    }
+    if(engine->subghz_receiver) {
+        subghz_receiver_reset(engine->subghz_receiver);
+    }
+    engine->subghz_rx_active = false;
+}
+
+static void scanner_deinit_subghz_stack(ScannerEngine* engine) {
+    scanner_stop_band_rx(engine);
+
+    if(engine->subghz_worker) {
+        subghz_worker_free(engine->subghz_worker);
+        engine->subghz_worker = NULL;
+    }
+    if(engine->subghz_receiver) {
+        subghz_receiver_free(engine->subghz_receiver);
+        engine->subghz_receiver = NULL;
+    }
+    if(engine->subghz_env) {
+        subghz_environment_free(engine->subghz_env);
+        engine->subghz_env = NULL;
+    }
+    if(engine->subghz_device) {
+        subghz_devices_end(engine->subghz_device);
+        engine->subghz_device = NULL;
+    }
+    subghz_devices_deinit();
+}
+
+static bool scanner_start_band_rx(ScannerEngine* engine, ScanTargetId target) {
+    if(target >= ScanTargetCount || !engine->subghz_device || !engine->subghz_receiver ||
+       !engine->subghz_worker) {
+        return false;
+    }
+    const SubGhzTargetSpec* spec = &k_subghz_specs[target];
+
+    scanner_stop_band_rx(engine);
+
+    if(!subghz_devices_is_frequency_valid(engine->subghz_device, spec->frequency_hz)) {
+        FURI_LOG_E(TAG, "Invalid SubGHz frequency: %lu", (unsigned long)spec->frequency_hz);
+        return false;
+    }
+
+    subghz_devices_reset(engine->subghz_device);
+    subghz_devices_load_preset(engine->subghz_device, spec->preset, NULL);
+    subghz_devices_set_frequency(engine->subghz_device, spec->frequency_hz);
+    subghz_devices_flush_rx(engine->subghz_device);
+    subghz_receiver_reset(engine->subghz_receiver);
 
     engine->active_subghz_target = target;
     engine->cached_subghz_rssi = -100;
@@ -269,7 +342,7 @@ static bool scanner_start_subghz(ScannerEngine* engine, ScanTargetId target) {
     subghz_devices_start_async_rx(
         engine->subghz_device, subghz_worker_rx_callback, engine->subghz_worker);
 
-    engine->subghz_active = true;
+    engine->subghz_rx_active = true;
     FURI_LOG_I(TAG, "SubGHz started: %lu Hz %s", (unsigned long)spec->frequency_hz, spec->mod_name);
     return true;
 }
@@ -292,24 +365,15 @@ static bool scanner_find_next_target(
 
 static int32_t scanner_worker_thread(void* context) {
     ScannerEngine* engine = context;
-    ScanTargetId next_search_start = ScanTargetSub433Am;
+    ScanTargetId next_search_start = ScanTargetSub43392Am650;
 
-    /* Initialize internal CC1101 device once for the lifetime of the scanner thread.
-     * Note: for cc1101_int, interconnect->begin is NULL so subghz_devices_begin()
-     * returns false even though the internal radio is ready; do not abort on it. */
-    subghz_devices_init();
-    engine->subghz_device = subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME);
-    if(engine->subghz_device) {
-        subghz_devices_begin(engine->subghz_device);
-    } else {
-        FURI_LOG_E(TAG, "Internal CC1101 device not found");
-    }
+    scanner_init_subghz_stack(engine);
 
     while(!engine->exit_requested) {
         scanner_drain_queue(engine);
 
         if(engine->desired_state != ScanStateRunning) {
-            scanner_stop_subghz(engine);
+            scanner_stop_band_rx(engine);
 
             furi_mutex_acquire(engine->mutex, FuriWaitForever);
             engine->status.state = engine->desired_state;
@@ -328,7 +392,7 @@ static int32_t scanner_worker_thread(void* context) {
         BeaconSweepConfig cfg;
         scanner_engine_get_config(engine, &cfg);
 
-        ScanTargetId target = ScanTargetSub433Am;
+        ScanTargetId target = ScanTargetSub43392Am650;
         if(!scanner_find_next_target(&cfg, next_search_start, &target)) {
             furi_mutex_acquire(engine->mutex, FuriWaitForever);
             engine->status.state = ScanStateRunning;
@@ -358,7 +422,7 @@ static int32_t scanner_worker_thread(void* context) {
         uint32_t start_tick = furi_get_tick();
         uint32_t last_raw_report_tick = 0;
 
-        if(scanner_start_subghz(engine, target)) {
+        if(scanner_start_band_rx(engine, target)) {
             const SubGhzTargetSpec* spec = &k_subghz_specs[target];
 
             while(!engine->exit_requested && engine->desired_state == ScanStateRunning) {
@@ -384,8 +448,7 @@ static int32_t scanner_worker_thread(void* context) {
 
                 /* Record RAW/Unknown carrier burst if enabled and RSSI exceeds threshold without protocol decode */
                 uint32_t now_tick = furi_get_tick();
-                if(live_cfg.raw_detect_enabled &&
-                   rssi >= live_cfg.subghz_raw_rssi_threshold &&
+                if(live_cfg.raw_detect_enabled && rssi >= live_cfg.subghz_raw_rssi_threshold &&
                    (now_tick - engine->last_subghz_decode_tick) > 800UL &&
                    (now_tick - last_raw_report_tick) > 1200UL) {
                     last_raw_report_tick = now_tick;
@@ -407,11 +470,7 @@ static int32_t scanner_worker_thread(void* context) {
                         spec->mod_name);
                     strlcpy(raw_f.modulation, spec->mod_name, sizeof(raw_f.modulation));
                     strlcpy(raw_f.protocol, "RAW/Unknown", sizeof(raw_f.protocol));
-                    snprintf(
-                        raw_f.label,
-                        sizeof(raw_f.label),
-                        "RAW %s",
-                        spec->mod_name);
+                    snprintf(raw_f.label, sizeof(raw_f.label), "RAW %s", spec->mod_name);
                     snprintf(
                         raw_f.payload_summary,
                         sizeof(raw_f.payload_summary),
@@ -427,21 +486,15 @@ static int32_t scanner_worker_thread(void* context) {
                 furi_delay_ms(15);
             }
 
-            scanner_stop_subghz(engine);
+            scanner_stop_band_rx(engine);
             scanner_drain_queue(engine);
         } else {
             furi_delay_ms(200);
         }
     }
 
-    scanner_stop_subghz(engine);
     scanner_drain_queue(engine);
-
-    if(engine->subghz_device) {
-        subghz_devices_end(engine->subghz_device);
-        engine->subghz_device = NULL;
-    }
-    subghz_devices_deinit();
+    scanner_deinit_subghz_stack(engine);
     return 0;
 }
 
@@ -473,7 +526,7 @@ ScannerEngine* scanner_engine_alloc(
 
     engine->desired_state = ScanStateStopped;
     engine->status.state = ScanStateStopped;
-    engine->status.current_target = ScanTargetSub433Am;
+    engine->status.current_target = ScanTargetSub43392Am650;
     engine->status.live_rssi = -110;
     engine->cached_subghz_rssi = -110;
 

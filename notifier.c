@@ -316,18 +316,23 @@ void beacon_notifier_set_scan_led(
     }
 
     switch(target) {
-    case ScanTargetSub315Am:
+    case ScanTargetSub315Am650:
         notification_message(notifier->notifications, &sequence_blink_start_magenta);
         break;
-    case ScanTargetSub433Am:
-    case ScanTargetSub433Fm:
+    case ScanTargetSub43342Am650:
+    case ScanTargetSub43392Am650:
+    case ScanTargetSub43392Am270:
+    case ScanTargetSub43392Fm238:
+    case ScanTargetSub43392Fm476:
         notification_message(notifier->notifications, &sequence_blink_start_green);
         break;
-    case ScanTargetSub868Am:
-    case ScanTargetSub868Fm:
+    case ScanTargetSub86835Am650:
+    case ScanTargetSub86835Fm238:
+    case ScanTargetSub86835Fm476:
+    case ScanTargetSub86880Fm238:
         notification_message(notifier->notifications, &sequence_blink_start_yellow);
         break;
-    case ScanTargetSub915Fm:
+    case ScanTargetSub91500Fm476:
         notification_message(notifier->notifications, &sequence_blink_start_cyan);
         break;
     default:
