@@ -12,27 +12,37 @@
 #include <lib/subghz/subghz_protocol_registry.h>
 #include <lib/subghz/subghz_worker.h>
 #include <lib/subghz/protocols/base.h>
+#include <lib/flipper_format/flipper_format.h>
+#include <lib/flipper_format/flipper_format_i.h>
+#include <lib/toolbox/stream/stream.h>
 
 #include <stdio.h>
 #include <string.h>
 
 #define TAG                     "ScannerEngine"
-#define FINDING_QUEUE_DEPTH     16
+#define FINDING_QUEUE_DEPTH     8
 #define SCANNER_THREAD_STACK_SZ 4096
 
 typedef struct {
     uint32_t frequency_hz;
     FuriHalSubGhzPreset preset;
     const char* mod_name;
+    const char* preset_name;
 } SubGhzTargetSpec;
 
 static const SubGhzTargetSpec k_subghz_specs[ScanTargetCount] = {
-    [ScanTargetSub315Am] = {315000000UL, FuriHalSubGhzPresetOok650Async, "AM650"},
-    [ScanTargetSub433Am] = {433920000UL, FuriHalSubGhzPresetOok650Async, "AM650"},
-    [ScanTargetSub433Fm] = {433920000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476"},
-    [ScanTargetSub868Am] = {868350000UL, FuriHalSubGhzPresetOok650Async, "AM650"},
-    [ScanTargetSub868Fm] = {868350000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476"},
-    [ScanTargetSub915Fm] = {915000000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476"},
+    [ScanTargetSub315Am] =
+        {315000000UL, FuriHalSubGhzPresetOok650Async, "AM650", "FuriHalSubGhzPresetOok650Async"},
+    [ScanTargetSub433Am] =
+        {433920000UL, FuriHalSubGhzPresetOok650Async, "AM650", "FuriHalSubGhzPresetOok650Async"},
+    [ScanTargetSub433Fm] =
+        {433920000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476", "FuriHalSubGhzPreset2FSKDev476Async"},
+    [ScanTargetSub868Am] =
+        {868350000UL, FuriHalSubGhzPresetOok650Async, "AM650", "FuriHalSubGhzPresetOok650Async"},
+    [ScanTargetSub868Fm] =
+        {868350000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476", "FuriHalSubGhzPreset2FSKDev476Async"},
+    [ScanTargetSub915Fm] =
+        {915000000UL, FuriHalSubGhzPreset2FSKDev476Async, "FM476", "FuriHalSubGhzPreset2FSKDev476Async"},
 };
 
 struct ScannerEngine {
@@ -57,6 +67,9 @@ struct ScannerEngine {
     volatile int8_t cached_subghz_rssi;
     volatile uint32_t last_subghz_decode_tick;
     bool subghz_active;
+
+    /* Heap-resident scratch buffer for SubGhzWorker callback (keeps worker stack tiny) */
+    BeaconFinding cb_finding_scratch;
 };
 
 static void scanner_process_finding(ScannerEngine* engine, BeaconFinding* finding) {
@@ -118,30 +131,55 @@ static void subghz_rx_decoded_cb(
     subghz_protocol_decoder_base_get_string(decoder_base, decoded_str);
     const char* raw_text = furi_string_get_cstr(decoded_str);
 
-    BeaconFinding finding;
-    memset(&finding, 0, sizeof(finding));
-    finding.frequency_hz = spec->frequency_hz;
+    BeaconFinding* finding = &engine->cb_finding_scratch;
+    memset(finding, 0, sizeof(BeaconFinding));
+    finding->frequency_hz = spec->frequency_hz;
 
     size_t j = 0;
-    for(size_t i = 0; raw_text[i] != '\0' && (j + 1) < sizeof(finding.payload_summary); i++) {
+    for(size_t i = 0; raw_text[i] != '\0' && (j + 1) < sizeof(finding->payload_summary); i++) {
         char c = raw_text[i];
         if(c == '\r') continue;
         if(c == '\n') {
-            if(j > 0 && finding.payload_summary[j - 1] != ' ') {
-                finding.payload_summary[j++] = ' ';
+            if(j > 0 && finding->payload_summary[j - 1] != ' ') {
+                finding->payload_summary[j++] = ' ';
             }
         } else {
-            finding.payload_summary[j++] = c;
+            finding->payload_summary[j++] = c;
         }
     }
-    finding.payload_summary[j] = '\0';
+    finding->payload_summary[j] = '\0';
     furi_string_free(decoded_str);
+
+    /* Serialize exact native Flipper .sub payload for optional SD card saving */
+    FlipperFormat* ff = flipper_format_string_alloc();
+    if(ff) {
+        SubGhzRadioPreset radio_preset = {
+            .name = furi_string_alloc_set(spec->preset_name),
+            .frequency = spec->frequency_hz,
+            .data = NULL,
+            .data_size = 0,
+        };
+        if(subghz_protocol_decoder_base_serialize(decoder_base, ff, &radio_preset) ==
+           SubGhzProtocolStatusOk) {
+            Stream* raw_stream = flipper_format_get_raw_stream(ff);
+            stream_rewind(raw_stream);
+            size_t total_sz = stream_size(raw_stream);
+            if(total_sz > 0 && total_sz < BEACON_SUB_DATA_MAX) {
+                size_t read_sz =
+                    stream_read(raw_stream, (uint8_t*)finding->sub_data, total_sz);
+                finding->sub_data[read_sz] = '\0';
+                finding->has_sub_data = (read_sz > 0);
+            }
+        }
+        furi_string_free(radio_preset.name);
+        flipper_format_free(ff);
+    }
 
     uint32_t mhz = spec->frequency_hz / 1000000UL;
     uint32_t khz = (spec->frequency_hz % 1000000UL) / 10000UL;
     snprintf(
-        finding.key,
-        sizeof(finding.key),
+        finding->key,
+        sizeof(finding->key),
         "SUB:%lu.%02lu:%s:%s:%02X",
         (unsigned long)mhz,
         (unsigned long)khz,
@@ -149,20 +187,20 @@ static void subghz_rx_decoded_cb(
         proto_name,
         hash);
 
-    strlcpy(finding.modulation, spec->mod_name, sizeof(finding.modulation));
-    strlcpy(finding.protocol, proto_name, sizeof(finding.protocol));
-    strlcpy(finding.label, proto_name, sizeof(finding.label));
+    strlcpy(finding->modulation, spec->mod_name, sizeof(finding->modulation));
+    strlcpy(finding->protocol, proto_name, sizeof(finding->protocol));
+    strlcpy(finding->label, proto_name, sizeof(finding->label));
 
-    finding.raw_payload[0] = hash;
-    finding.raw_payload_len = 1;
+    finding->raw_payload[0] = hash;
+    finding->raw_payload_len = 1;
 
     int8_t rssi = engine->cached_subghz_rssi;
-    finding.rssi_last = rssi;
-    finding.rssi_best = rssi;
-    furi_hal_rtc_get_datetime(&finding.last_seen);
+    finding->rssi_last = rssi;
+    finding->rssi_best = rssi;
+    furi_hal_rtc_get_datetime(&finding->last_seen);
 
     engine->last_subghz_decode_tick = furi_get_tick();
-    furi_message_queue_put(engine->finding_queue, &finding, 0);
+    furi_message_queue_put(engine->finding_queue, finding, 0);
 }
 
 static void scanner_stop_subghz(ScannerEngine* engine) {

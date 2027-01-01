@@ -30,3 +30,13 @@ bool beacon_logger_log_finding(BeaconLogger* logger, const BeaconFinding* findin
  * Flush and close the current log file safely.
  */
 void beacon_logger_close(BeaconLogger* logger);
+
+/**
+ * Save a decoded finding as a native Flipper Zero .sub file in /ext/subghz/.
+ * Returns true on success and writes the saved filename into out_name (if non-NULL).
+ */
+bool beacon_logger_save_sub_file(
+    BeaconLogger* logger,
+    const BeaconFinding* finding,
+    char* out_name,
+    size_t out_name_size);

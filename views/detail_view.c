@@ -1,10 +1,15 @@
 #include "detail_view.h"
-#include <gui/modules/text_box.h>
+#include <gui/modules/widget.h>
 #include <stdio.h>
+#include <string.h>
 
 struct DetailView {
-    TextBox* text_box;
+    Widget* widget;
     FuriString* text;
+    DetailViewSaveCallback on_save;
+    void* cb_context;
+    bool can_save;
+    bool saved;
 };
 
 static void format_hex(const uint8_t* data, size_t len, char* out, size_t out_size) {
@@ -19,28 +24,56 @@ static void format_hex(const uint8_t* data, size_t len, char* out, size_t out_si
     }
 }
 
+static void detail_save_button_cb(GuiButtonType result, InputType type, void* context) {
+    DetailView* instance = context;
+    if(!instance || result != GuiButtonTypeCenter || type != InputTypeShort) return;
+    if(instance->can_save && !instance->saved && instance->on_save) {
+        instance->on_save(instance->cb_context);
+    }
+}
+
+static void detail_view_rebuild_widget(DetailView* instance, const char* button_label) {
+    widget_reset(instance->widget);
+
+    uint8_t text_h = instance->can_save ? 50 : 64;
+    widget_add_text_scroll_element(
+        instance->widget, 0, 0, 128, text_h, furi_string_get_cstr(instance->text));
+
+    if(instance->can_save && button_label) {
+        widget_add_button_element(
+            instance->widget, GuiButtonTypeCenter, button_label, detail_save_button_cb, instance);
+    }
+}
+
 DetailView* detail_view_alloc(void) {
     DetailView* instance = malloc(sizeof(DetailView));
     furi_check(instance != NULL);
+    memset(instance, 0, sizeof(DetailView));
 
-    instance->text_box = text_box_alloc();
+    instance->widget = widget_alloc();
     instance->text = furi_string_alloc();
-
-    text_box_set_font(instance->text_box, TextBoxFontText);
-    text_box_set_focus(instance->text_box, TextBoxFocusStart);
 
     return instance;
 }
 
 void detail_view_free(DetailView* instance) {
     if(!instance) return;
-    text_box_free(instance->text_box);
+    widget_free(instance->widget);
     furi_string_free(instance->text);
     free(instance);
 }
 
 View* detail_view_get_view(DetailView* instance) {
-    return text_box_get_view(instance->text_box);
+    return widget_get_view(instance->widget);
+}
+
+void detail_view_set_save_callback(
+    DetailView* instance,
+    DetailViewSaveCallback callback,
+    void* context) {
+    if(!instance) return;
+    instance->on_save = callback;
+    instance->cb_context = context;
 }
 
 void detail_view_set_finding(DetailView* instance, const BeaconFinding* finding) {
@@ -83,8 +116,20 @@ void detail_view_set_finding(DetailView* instance, const BeaconFinding* finding)
         furi_string_cat_printf(instance->text, "Hash: 0x%s\n", hex);
     }
 
-    text_box_reset(instance->text_box);
-    text_box_set_font(instance->text_box, TextBoxFontText);
-    text_box_set_text(instance->text_box, furi_string_get_cstr(instance->text));
-    text_box_set_focus(instance->text_box, TextBoxFocusStart);
+    instance->can_save = finding->has_sub_data;
+    instance->saved = false;
+    detail_view_rebuild_widget(instance, instance->can_save ? "Save" : NULL);
+}
+
+void detail_view_set_save_result(DetailView* instance, bool ok, const char* filename) {
+    if(!instance) return;
+    if(ok) {
+        instance->saved = true;
+        if(filename && filename[0] != '\0') {
+            furi_string_cat_printf(instance->text, "Saved: %s\n", filename);
+        }
+        detail_view_rebuild_widget(instance, "Saved!");
+    } else {
+        detail_view_rebuild_widget(instance, "SD Err");
+    }
 }

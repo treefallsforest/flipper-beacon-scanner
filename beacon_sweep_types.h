@@ -6,15 +6,17 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define BEACON_MAX_FINDINGS    128
+#define BEACON_MAX_FINDINGS    64
 #define BEACON_KEY_LEN         44
 #define BEACON_MOD_LEN         12
 #define BEACON_PROTO_LEN       32
 #define BEACON_LABEL_LEN       32
 #define BEACON_SUMMARY_LEN     96
 #define BEACON_RAW_PAYLOAD_MAX 16
+#define BEACON_SUB_DATA_MAX    384
 
 #define BEACON_LOG_DIR         "/ext/apps_data/beacon_sweep"
+#define BEACON_SUB_SAVE_DIR    "/ext/subghz"
 
 typedef enum {
     ScanTargetSub315Am = 0,
@@ -45,6 +47,8 @@ typedef struct {
     int8_t rssi_best;
     uint32_t hit_count;
     DateTime last_seen;
+    bool has_sub_data;
+    char sub_data[BEACON_SUB_DATA_MAX];
 } BeaconFinding;
 
 typedef struct {
@@ -166,6 +170,10 @@ static inline bool beacon_store_upsert(
             if(copy_len > BEACON_RAW_PAYLOAD_MAX) copy_len = BEACON_RAW_PAYLOAD_MAX;
             memcpy(dst->raw_payload, incoming->raw_payload, copy_len);
             dst->raw_payload_len = copy_len;
+        }
+        if(incoming->has_sub_data) {
+            strlcpy(dst->sub_data, incoming->sub_data, BEACON_SUB_DATA_MAX);
+            dst->has_sub_data = true;
         }
         hits = dst->hit_count;
     } else {

@@ -4,6 +4,7 @@
 #include <storage/storage.h>
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
 
 #define TAG                     "BeaconLogger"
 #define LOGGER_RETRY_BACKOFF_MS 5000UL
@@ -237,4 +238,79 @@ void beacon_logger_close(BeaconLogger* logger) {
     furi_mutex_acquire(logger->mutex, FuriWaitForever);
     beacon_logger_close_unlocked(logger);
     furi_mutex_release(logger->mutex);
+}
+
+bool beacon_logger_save_sub_file(
+    BeaconLogger* logger,
+    const BeaconFinding* finding,
+    char* out_name,
+    size_t out_name_size) {
+    if(!logger || !finding || !finding->has_sub_data || finding->sub_data[0] == '\0') {
+        return false;
+    }
+
+    furi_mutex_acquire(logger->mutex, FuriWaitForever);
+
+    if(storage_sd_status(logger->storage) != FSE_OK) {
+        furi_mutex_release(logger->mutex);
+        return false;
+    }
+
+    storage_simply_mkdir(logger->storage, BEACON_SUB_SAVE_DIR);
+
+    /* Build safe filename: sweep_<Protocol>_<HHMMSS>.sub */
+    char clean_proto[16];
+    size_t j = 0;
+    for(size_t i = 0; finding->protocol[i] != '\0' && (j + 1) < sizeof(clean_proto); i++) {
+        unsigned char c = (unsigned char)finding->protocol[i];
+        if(isalnum(c)) {
+            clean_proto[j++] = (char)c;
+        } else if(c == ' ' || c == '-' || c == '_') {
+            clean_proto[j++] = '_';
+        }
+    }
+    if(j == 0) {
+        strlcpy(clean_proto, "Signal", sizeof(clean_proto));
+    } else {
+        clean_proto[j] = '\0';
+    }
+
+    DateTime dt;
+    furi_hal_rtc_get_datetime(&dt);
+
+    char filename[48];
+    snprintf(
+        filename,
+        sizeof(filename),
+        "sweep_%s_%02u%02u%02u.sub",
+        clean_proto,
+        (unsigned)dt.hour,
+        (unsigned)dt.minute,
+        (unsigned)dt.second);
+
+    char full_path[96];
+    snprintf(full_path, sizeof(full_path), "%s/%s", BEACON_SUB_SAVE_DIR, filename);
+
+    File* sub_file = storage_file_alloc(logger->storage);
+    bool ok = false;
+    if(storage_file_open(sub_file, full_path, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+        size_t data_len = strlen(finding->sub_data);
+        size_t written = storage_file_write(sub_file, finding->sub_data, data_len);
+        bool synced = storage_file_sync(sub_file);
+        ok = (written == data_len) && synced;
+    }
+    storage_file_close(sub_file);
+    storage_file_free(sub_file);
+
+    furi_mutex_release(logger->mutex);
+
+    if(ok) {
+        FURI_LOG_I(TAG, "Saved .sub file: %s", full_path);
+        if(out_name && out_name_size > 0) {
+            strlcpy(out_name, filename, out_name_size);
+        }
+    } else {
+        FURI_LOG_E(TAG, "Failed to save .sub file: %s", full_path);
+    }
+    return ok;
 }

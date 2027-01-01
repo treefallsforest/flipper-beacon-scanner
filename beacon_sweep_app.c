@@ -33,6 +33,7 @@ typedef struct {
     SettingsView* settings_view;
 
     BeaconViewId current_view;
+    BeaconFinding selected_finding;
 } BeaconSweepApp;
 
 /* ---------------- View Callbacks ---------------- */
@@ -45,21 +46,29 @@ static void app_refresh_live_list(BeaconSweepApp* app) {
 
 static void app_on_select_finding(size_t index, void* context) {
     BeaconSweepApp* app = context;
-    BeaconFinding snapshot;
     bool valid = false;
 
     furi_mutex_acquire(app->store->mutex, FuriWaitForever);
     if(index < app->store->count) {
-        snapshot = app->store->items[index];
+        app->selected_finding = app->store->items[index];
         valid = true;
     }
     furi_mutex_release(app->store->mutex);
 
     if(valid) {
-        detail_view_set_finding(app->detail_view, &snapshot);
+        detail_view_set_finding(app->detail_view, &app->selected_finding);
         app->current_view = ViewIdDetail;
         view_dispatcher_switch_to_view(app->view_dispatcher, ViewIdDetail);
     }
+}
+
+static void app_on_save_finding(void* context) {
+    BeaconSweepApp* app = context;
+    char saved_name[48];
+    saved_name[0] = '\0';
+    bool ok = beacon_logger_save_sub_file(
+        app->logger, &app->selected_finding, saved_name, sizeof(saved_name));
+    detail_view_set_save_result(app->detail_view, ok, saved_name);
 }
 
 static void app_on_open_menu(void* context) {
@@ -179,6 +188,7 @@ static BeaconSweepApp* beacon_sweep_app_alloc(void) {
         app->view_dispatcher, ViewIdLiveList, live_list_view_get_view(app->live_list_view));
 
     app->detail_view = detail_view_alloc();
+    detail_view_set_save_callback(app->detail_view, app_on_save_finding, app);
     view_dispatcher_add_view(
         app->view_dispatcher, ViewIdDetail, detail_view_get_view(app->detail_view));
 
