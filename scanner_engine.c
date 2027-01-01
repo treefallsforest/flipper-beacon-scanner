@@ -121,6 +121,14 @@ static void scanner_process_finding(ScannerEngine* engine, BeaconFinding* findin
     if(engine->logger && (is_new || (hit_count % 5 == 0))) {
         beacon_logger_log_finding(engine->logger, finding);
     }
+
+    /* Auto-save newly discovered decoded (non-RAW) findings as .sub files if enabled */
+    if(engine->logger && cfg.auto_save_sub_enabled && is_new && finding->sub_data &&
+       finding->sub_data[0] != '\0') {
+        if(beacon_logger_save_sub_file(engine->logger, finding, finding->sub_data, NULL, 0)) {
+            beacon_store_mark_saved(engine->store, finding->key);
+        }
+    }
 }
 
 static void scanner_drain_queue(ScannerEngine* engine) {

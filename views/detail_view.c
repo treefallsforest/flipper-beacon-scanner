@@ -120,8 +120,9 @@ void detail_view_set_finding(
     }
 
     instance->can_save = can_save;
-    instance->saved = false;
-    detail_view_rebuild_widget(instance, instance->can_save ? "Save" : NULL);
+    instance->saved = finding->sub_saved;
+    detail_view_rebuild_widget(
+        instance, instance->can_save ? (instance->saved ? "Saved!" : "Save") : NULL);
 }
 
 void detail_view_set_save_result(DetailView* instance, bool ok, const char* filename) {

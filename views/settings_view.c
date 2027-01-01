@@ -22,7 +22,8 @@ static const char* k_on_off_labels[] = {"OFF", "ON"};
 #define SETTINGS_ROW_REPEAT     (SETTINGS_ROW_SOUND + 1u)
 #define SETTINGS_ROW_VIBRO      (SETTINGS_ROW_SOUND + 2u)
 #define SETTINGS_ROW_SD_LOG     (SETTINGS_ROW_SOUND + 3u)
-#define SETTINGS_ROW_CLEAR      (SETTINGS_ROW_SOUND + 4u)
+#define SETTINGS_ROW_AUTO_SAVE  (SETTINGS_ROW_SOUND + 4u)
+#define SETTINGS_ROW_CLEAR      (SETTINGS_ROW_SOUND + 5u)
 
 /**
  * NOTE: VariableItemList stores items in a growing dynamic array.
@@ -158,6 +159,17 @@ static void settings_sd_log_changed(VariableItem* item) {
     }
 }
 
+static void settings_auto_save_changed(VariableItem* item) {
+    SettingsView* instance = variable_item_get_context(item);
+    uint8_t idx = variable_item_get_current_value_index(item);
+    bool enabled = (idx != 0);
+    instance->config.auto_save_sub_enabled = enabled;
+    variable_item_set_current_value_text(item, k_on_off_labels[enabled ? 1 : 0]);
+    if(instance->callbacks.on_config_change) {
+        instance->callbacks.on_config_change(&instance->config, instance->cb_context);
+    }
+}
+
 static void settings_view_populate(SettingsView* instance, uint8_t keep_selected) {
     variable_item_list_reset(instance->list);
 
@@ -218,6 +230,12 @@ static void settings_view_populate(SettingsView* instance, uint8_t keep_selected
         variable_item_list_add(instance->list, "SD Logging", 2, settings_sd_log_changed, instance);
     variable_item_set_current_value_index(item, log_v);
     variable_item_set_current_value_text(item, k_on_off_labels[log_v]);
+
+    uint8_t auto_v = instance->config.auto_save_sub_enabled ? 1 : 0;
+    item = variable_item_list_add(
+        instance->list, "Auto Save", 2, settings_auto_save_changed, instance);
+    variable_item_set_current_value_index(item, auto_v);
+    variable_item_set_current_value_text(item, k_on_off_labels[auto_v]);
 
     item = variable_item_list_add(instance->list, "Clear List", 1, NULL, instance);
     variable_item_set_current_value_text(item, "[OK]");

@@ -76,7 +76,7 @@ static void app_on_select_finding(size_t index, void* context) {
 
 static void app_on_save_finding(void* context) {
     BeaconSweepApp* app = context;
-    char saved_name[48];
+    char saved_name[64];
     saved_name[0] = '\0';
     bool ok = beacon_logger_save_sub_file(
         app->logger,
@@ -84,6 +84,9 @@ static void app_on_save_finding(void* context) {
         app->selected_sub_data,
         saved_name,
         sizeof(saved_name));
+    if(ok) {
+        beacon_store_mark_saved(app->store, app->selected_finding.key);
+    }
     detail_view_set_save_result(app->detail_view, ok, saved_name);
 }
 

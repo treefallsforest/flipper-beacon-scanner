@@ -55,12 +55,14 @@ typedef struct {
     DateTime last_seen;
     /* Heap-allocated .sub text ONLY for decoded findings (NULL for RAW) */
     char* sub_data;
+    bool sub_saved;
 } BeaconFinding;
 
 typedef struct {
     uint16_t dwell_time_sec;
     bool target_enabled[ScanTargetCount];
     bool sd_logging_enabled;
+    bool auto_save_sub_enabled;
     bool sound_enabled;
     bool repeat_sound_enabled;
     bool vibro_enabled;
@@ -118,6 +120,7 @@ static inline void beacon_config_set_defaults(BeaconSweepConfig* cfg) {
         cfg->target_enabled[i] = true;
     }
     cfg->sd_logging_enabled = true;
+    cfg->auto_save_sub_enabled = false;
     cfg->sound_enabled = true;
     cfg->repeat_sound_enabled = true;
     cfg->vibro_enabled = true;
@@ -235,6 +238,7 @@ static inline bool beacon_store_upsert(
         BeaconFinding* dst = &store->items[insert_idx];
         memcpy(dst, incoming, sizeof(BeaconFinding));
         dst->sub_data = beacon_dup_sub_data(incoming->sub_data);
+        dst->sub_saved = incoming->sub_saved;
         dst->hit_count = 1;
         dst->rssi_best = incoming->rssi_last;
         is_new = true;
@@ -249,4 +253,16 @@ static inline bool beacon_store_upsert(
         *out_hit_count = hits;
     }
     return is_new;
+}
+
+static inline void beacon_store_mark_saved(BeaconStore* store, const char* key) {
+    if(!store || !key) return;
+    furi_mutex_acquire(store->mutex, FuriWaitForever);
+    for(size_t i = 0; i < store->count; i++) {
+        if(strncmp(store->items[i].key, key, BEACON_KEY_LEN) == 0) {
+            store->items[i].sub_saved = true;
+            break;
+        }
+    }
+    furi_mutex_release(store->mutex);
 }

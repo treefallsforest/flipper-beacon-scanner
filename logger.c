@@ -19,6 +19,8 @@ struct BeaconLogger {
     char current_path[96];
     char line_buf[320];
     char payload_buf[BEACON_SUMMARY_LEN];
+    char sub_filename_buf[64];
+    char sub_full_path_buf[112];
 };
 
 static const char* k_csv_header =
@@ -259,7 +261,7 @@ bool beacon_logger_save_sub_file(
 
     storage_simply_mkdir(logger->storage, BEACON_SUB_SAVE_DIR);
 
-    /* Build safe filename: sweep_<Protocol>_<HHMMSS>.sub */
+    /* Build safe filename: sweep_<Protocol>_<YYYYMMDD>_<HHMMSS>.sub */
     char clean_proto[16];
     size_t j = 0;
     for(size_t i = 0; finding->protocol[i] != '\0' && (j + 1) < sizeof(clean_proto); i++) {
@@ -279,39 +281,72 @@ bool beacon_logger_save_sub_file(
     DateTime dt;
     furi_hal_rtc_get_datetime(&dt);
 
-    char filename[48];
     snprintf(
-        filename,
-        sizeof(filename),
-        "sweep_%s_%02u%02u%02u.sub",
+        logger->sub_filename_buf,
+        sizeof(logger->sub_filename_buf),
+        "sweep_%s_%04u%02u%02u_%02u%02u%02u.sub",
         clean_proto,
+        (unsigned)dt.year,
+        (unsigned)dt.month,
+        (unsigned)dt.day,
         (unsigned)dt.hour,
         (unsigned)dt.minute,
         (unsigned)dt.second);
 
-    char full_path[96];
-    snprintf(full_path, sizeof(full_path), "%s/%s", BEACON_SUB_SAVE_DIR, filename);
+    snprintf(
+        logger->sub_full_path_buf,
+        sizeof(logger->sub_full_path_buf),
+        "%s/%s",
+        BEACON_SUB_SAVE_DIR,
+        logger->sub_filename_buf);
+
+    /* Avoid overwriting if two distinct signals decode within the same second */
+    for(unsigned suffix = 1;
+        suffix <= 9 && storage_file_exists(logger->storage, logger->sub_full_path_buf);
+        suffix++) {
+        snprintf(
+            logger->sub_filename_buf,
+            sizeof(logger->sub_filename_buf),
+            "sweep_%s_%04u%02u%02u_%02u%02u%02u_%u.sub",
+            clean_proto,
+            (unsigned)dt.year,
+            (unsigned)dt.month,
+            (unsigned)dt.day,
+            (unsigned)dt.hour,
+            (unsigned)dt.minute,
+            (unsigned)dt.second,
+            suffix);
+        snprintf(
+            logger->sub_full_path_buf,
+            sizeof(logger->sub_full_path_buf),
+            "%s/%s",
+            BEACON_SUB_SAVE_DIR,
+            logger->sub_filename_buf);
+    }
 
     File* sub_file = storage_file_alloc(logger->storage);
     bool ok = false;
-    if(storage_file_open(sub_file, full_path, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
-        size_t data_len = strlen(sub_data);
-        size_t written = storage_file_write(sub_file, sub_data, data_len);
-        bool synced = storage_file_sync(sub_file);
-        ok = (written == data_len) && synced;
+    if(sub_file) {
+        if(storage_file_open(
+               sub_file, logger->sub_full_path_buf, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
+            size_t data_len = strlen(sub_data);
+            size_t written = storage_file_write(sub_file, sub_data, data_len);
+            bool synced = storage_file_sync(sub_file);
+            ok = (written == data_len) && synced;
+        }
+        storage_file_close(sub_file);
+        storage_file_free(sub_file);
     }
-    storage_file_close(sub_file);
-    storage_file_free(sub_file);
-
-    furi_mutex_release(logger->mutex);
 
     if(ok) {
-        FURI_LOG_I(TAG, "Saved .sub file: %s", full_path);
+        FURI_LOG_I(TAG, "Saved .sub file: %s", logger->sub_full_path_buf);
         if(out_name && out_name_size > 0) {
-            strlcpy(out_name, filename, out_name_size);
+            strlcpy(out_name, logger->sub_filename_buf, out_name_size);
         }
     } else {
-        FURI_LOG_E(TAG, "Failed to save .sub file: %s", full_path);
+        FURI_LOG_E(TAG, "Failed to save .sub file: %s", logger->sub_full_path_buf);
     }
+
+    furi_mutex_release(logger->mutex);
     return ok;
 }
