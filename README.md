@@ -9,7 +9,7 @@ The application sequentially sweeps all major Sub-GHz frequency and modulation b
 ## Technical Capabilities
 
 ### 1. Sequential Multi-Band Sub-GHz Sweep Engine (`scanner_engine.c`)
-- **All Major Sub-GHz Bands & Modulations Included** (individually toggleable in Settings to focus on any band):
+- **All Major Sub-GHz Bands & Modulations Included** (European 433/868 MHz bands enabled by default; 315/915 MHz and all individual targets toggleable in Settings):
   - `315.00 MHz` — `AM650` (`FuriHalSubGhzPresetOok650Async`)
   - `433.42 MHz` — `AM650` (`FuriHalSubGhzPresetOok650Async`, Somfy RTS)
   - `433.92 MHz` — `AM650` (`FuriHalSubGhzPresetOok650Async`) & `AM270` (`FuriHalSubGhzPresetOok270Async`, narrowband urban SNR)
@@ -17,7 +17,7 @@ The application sequentially sweeps all major Sub-GHz frequency and modulation b
   - `868.35 MHz` — `AM650` (`FuriHalSubGhzPresetOok650Async`), `FM238` (`FuriHalSubGhzPreset2FSKDev238Async`), & `FM476` (`FuriHalSubGhzPreset2FSKDev476Async`)
   - `868.80 MHz` — `FM238` (`FuriHalSubGhzPreset2FSKDev238Async`)
   - `915.00 MHz` — `FM476` (`FuriHalSubGhzPreset2FSKDev476Async`)
-- **Configurable Dwell Time**: Adjustable per-band dwell duration (`5s`, `10s` default, `15s`, `30s`, `60s`) with automatic wrap-around.
+- **Configurable Dwell Time**: Adjustable per-band dwell duration (`5s` default, `10s`, `15s`, `30s`, `60s`) with automatic wrap-around.
 - **Fast RSSI Sampling & Zero Heap Churn**: Samples CC1101 RSSI every `15 ms` to capture brief RF bursts and keeps the Sub-GHz environment/receiver initialized across band transitions for fast, leak-free switching.
 
 ### 2. Signal Decoding & Deduplication (`beacon_sweep_types.h`, `scanner_engine.c`)
@@ -42,7 +42,7 @@ Each Sub-GHz band has its own distinct melody and RGB LED color so you immediate
 ### 4. Multi-View GUI (`views/`)
 - **Live List View**: Clean header bar with a 1 px divider showing active band, remaining dwell countdown, and unique count (`#N`), paired with a scrollable list (`315`/`433`/`868`/`915` | pixel-fitted label | RSSI) browsable freely while scanning continues. When empty, displays a **live RSSI readout and signal bar** so you can verify RF reception in real time.
 - **Detail View (`OK`)**: Scrollable view showing protocol, signal kind (`Static`/`Dynamic`/`Sensor`/`RAW`), frequency, modulation, latest & peak RSSI, hit count, timestamp, decoded info, and hash, with an option to save decoded findings to the SD card (`OK`). Pressing `Back` returns to the live list without stopping the scan.
-- **Settings Menu (`Left`)**: Control scan state (`Running`/`Paused`/`Stopped`), dwell time, `RAW Detect` (`ON`/`OFF`), RF threshold (`-90dB` to `-65dB`), individual toggles for all 11 Sub-GHz band/modulation targets, `Sound Alerts`, `Repeat Beep`, `Vibro`, `SD Logging`, `Auto Save` (`OFF`/`Static`/`All`), and `Clear List`.
+- **Settings Menu (`Left`)**: Control scan state (`Running`/`Paused`/`Stopped`), dwell time, `RAW Detect` (`ON`/`OFF`), RF threshold (`-90dB` to `-65dB`), individual toggles for all 11 Sub-GHz band/modulation targets, `Sound Alerts`, `Repeat Beep`, `Vibro`, `SD Logging`, `Auto Save` (`OFF`/`Static` default/`All`), and `Clear List`.
 
 ### 5. SD Card CSV Logging & Fault Recovery (`logger.c`, `scanner_engine.c`)
 - **Timestamped CSV Output**: Logs to `/ext/apps_data/beacon_sweep/log_YYYYMMDD_HHMMSS.csv` with columns:

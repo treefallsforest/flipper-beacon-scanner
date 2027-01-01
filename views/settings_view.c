@@ -46,7 +46,7 @@ static uint8_t dwell_to_index(uint16_t sec) {
     for(uint8_t i = 0; i < DWELL_OPTION_COUNT; i++) {
         if(k_dwell_options[i] == sec) return i;
     }
-    return 1; /* 10s default */
+    return 0; /* 5s default */
 }
 
 static uint8_t thresh_to_index(int8_t dbm) {

@@ -145,12 +145,16 @@ static inline const char* frequency_band_tag(uint32_t frequency_hz) {
 }
 
 static inline void beacon_config_set_defaults(BeaconSweepConfig* cfg) {
-    cfg->dwell_time_sec = 10;
+    cfg->dwell_time_sec = 5;
     for(size_t i = 0; i < ScanTargetCount; i++) {
         cfg->target_enabled[i] = true;
     }
+    /* Default to European ISM bands (433 / 868 MHz); 315 & 915 MHz can be enabled in Settings */
+    cfg->target_enabled[ScanTargetSub315Am650] = false;
+    cfg->target_enabled[ScanTargetSub91500Fm476] = false;
+
     cfg->sd_logging_enabled = true;
-    cfg->auto_save_mode = AutoSaveOff;
+    cfg->auto_save_mode = AutoSaveStatic;
     cfg->sound_enabled = true;
     cfg->repeat_sound_enabled = true;
     cfg->vibro_enabled = true;
