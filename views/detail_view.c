@@ -76,7 +76,10 @@ void detail_view_set_save_callback(
     instance->cb_context = context;
 }
 
-void detail_view_set_finding(DetailView* instance, const BeaconFinding* finding) {
+void detail_view_set_finding(
+    DetailView* instance,
+    const BeaconFinding* finding,
+    bool can_save) {
     if(!instance || !finding) return;
 
     furi_string_reset(instance->text);
@@ -116,7 +119,7 @@ void detail_view_set_finding(DetailView* instance, const BeaconFinding* finding)
         furi_string_cat_printf(instance->text, "Hash: 0x%s\n", hex);
     }
 
-    instance->can_save = finding->has_sub_data;
+    instance->can_save = can_save;
     instance->saved = false;
     detail_view_rebuild_widget(instance, instance->can_save ? "Save" : NULL);
 }

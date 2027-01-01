@@ -17,6 +17,9 @@ void detail_view_set_save_callback(
     DetailViewSaveCallback callback,
     void* context);
 
-void detail_view_set_finding(DetailView* instance, const BeaconFinding* finding);
+void detail_view_set_finding(
+    DetailView* instance,
+    const BeaconFinding* finding,
+    bool can_save);
 
 void detail_view_set_save_result(DetailView* instance, bool ok, const char* filename);

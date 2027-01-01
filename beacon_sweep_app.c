@@ -34,6 +34,7 @@ typedef struct {
 
     BeaconViewId current_view;
     BeaconFinding selected_finding;
+    char selected_sub_data[BEACON_SUB_DATA_MAX];
 } BeaconSweepApp;
 
 /* ---------------- View Callbacks ---------------- */
@@ -47,16 +48,27 @@ static void app_refresh_live_list(BeaconSweepApp* app) {
 static void app_on_select_finding(size_t index, void* context) {
     BeaconSweepApp* app = context;
     bool valid = false;
+    bool can_save = false;
 
     furi_mutex_acquire(app->store->mutex, FuriWaitForever);
     if(index < app->store->count) {
         app->selected_finding = app->store->items[index];
+        app->selected_finding.sub_data = NULL;
+        if(app->store->items[index].sub_data && app->store->items[index].sub_data[0] != '\0') {
+            strlcpy(
+                app->selected_sub_data,
+                app->store->items[index].sub_data,
+                sizeof(app->selected_sub_data));
+            can_save = true;
+        } else {
+            app->selected_sub_data[0] = '\0';
+        }
         valid = true;
     }
     furi_mutex_release(app->store->mutex);
 
     if(valid) {
-        detail_view_set_finding(app->detail_view, &app->selected_finding);
+        detail_view_set_finding(app->detail_view, &app->selected_finding, can_save);
         app->current_view = ViewIdDetail;
         view_dispatcher_switch_to_view(app->view_dispatcher, ViewIdDetail);
     }
@@ -67,7 +79,11 @@ static void app_on_save_finding(void* context) {
     char saved_name[48];
     saved_name[0] = '\0';
     bool ok = beacon_logger_save_sub_file(
-        app->logger, &app->selected_finding, saved_name, sizeof(saved_name));
+        app->logger,
+        &app->selected_finding,
+        app->selected_sub_data,
+        saved_name,
+        sizeof(saved_name));
     detail_view_set_save_result(app->detail_view, ok, saved_name);
 }
 

@@ -127,6 +127,10 @@ static void scanner_drain_queue(ScannerEngine* engine) {
     BeaconFinding queued;
     while(furi_message_queue_get(engine->finding_queue, &queued, 0) == FuriStatusOk) {
         scanner_process_finding(engine, &queued);
+        if(queued.sub_data) {
+            free(queued.sub_data);
+            queued.sub_data = NULL;
+        }
     }
 }
 
@@ -179,28 +183,36 @@ static void subghz_rx_decoded_cb(
     furi_string_free(decoded_str);
 
     /* Serialize exact native Flipper .sub payload for optional SD card saving */
-    FlipperFormat* ff = flipper_format_string_alloc();
-    if(ff) {
-        SubGhzRadioPreset radio_preset = {
-            .name = furi_string_alloc_set(spec->preset_name),
-            .frequency = spec->frequency_hz,
-            .data = NULL,
-            .data_size = 0,
-        };
-        if(subghz_protocol_decoder_base_serialize(decoder_base, ff, &radio_preset) ==
-           SubGhzProtocolStatusOk) {
-            Stream* raw_stream = flipper_format_get_raw_stream(ff);
-            stream_rewind(raw_stream);
-            size_t total_sz = stream_size(raw_stream);
-            if(total_sz > 0 && total_sz < BEACON_SUB_DATA_MAX) {
-                size_t read_sz =
-                    stream_read(raw_stream, (uint8_t*)finding->sub_data, total_sz);
-                finding->sub_data[read_sz] = '\0';
-                finding->has_sub_data = (read_sz > 0);
+    if(memmgr_get_free_heap() > 12288) {
+        FlipperFormat* ff = flipper_format_string_alloc();
+        if(ff) {
+            SubGhzRadioPreset radio_preset = {
+                .name = furi_string_alloc_set(spec->preset_name),
+                .frequency = spec->frequency_hz,
+                .data = NULL,
+                .data_size = 0,
+            };
+            if(subghz_protocol_decoder_base_serialize(decoder_base, ff, &radio_preset) ==
+               SubGhzProtocolStatusOk) {
+                Stream* raw_stream = flipper_format_get_raw_stream(ff);
+                stream_rewind(raw_stream);
+                size_t total_sz = stream_size(raw_stream);
+                if(total_sz > 0 && total_sz < BEACON_SUB_DATA_MAX) {
+                    char* sub_buf = malloc(total_sz + 1);
+                    if(sub_buf) {
+                        size_t read_sz = stream_read(raw_stream, (uint8_t*)sub_buf, total_sz);
+                        sub_buf[read_sz] = '\0';
+                        if(read_sz > 0) {
+                            finding->sub_data = sub_buf;
+                        } else {
+                            free(sub_buf);
+                        }
+                    }
+                }
             }
+            furi_string_free(radio_preset.name);
+            flipper_format_free(ff);
         }
-        furi_string_free(radio_preset.name);
-        flipper_format_free(ff);
     }
 
     uint32_t mhz = spec->frequency_hz / 1000000UL;
@@ -228,7 +240,12 @@ static void subghz_rx_decoded_cb(
     furi_hal_rtc_get_datetime(&finding->last_seen);
 
     engine->last_subghz_decode_tick = furi_get_tick();
-    furi_message_queue_put(engine->finding_queue, finding, 0);
+    if(furi_message_queue_put(engine->finding_queue, finding, 0) != FuriStatusOk) {
+        if(finding->sub_data) {
+            free(finding->sub_data);
+            finding->sub_data = NULL;
+        }
+    }
 }
 
 /**
@@ -250,11 +267,16 @@ static void scanner_init_subghz_stack(ScannerEngine* engine) {
     engine->subghz_env = subghz_environment_alloc();
     subghz_environment_set_protocol_registry(engine->subghz_env, &subghz_protocol_registry);
 
-    /* Load KeeLoq manufacturer keystores & rainbow tables if present on SD card */
-    if(!subghz_environment_load_keystore(engine->subghz_env, SUBGHZ_KEYSTORE_DIR_NAME)) {
-        FURI_LOG_W(TAG, "Default KeeLoq keystore not loaded (SD missing or absent)");
+    /* Load KeeLoq manufacturer keystores & rainbow tables only when ample heap is free */
+    FURI_LOG_I(TAG, "Free heap before keystore: %u", (unsigned)memmgr_get_free_heap());
+    if(memmgr_get_free_heap() > 36000) {
+        if(!subghz_environment_load_keystore(engine->subghz_env, SUBGHZ_KEYSTORE_DIR_NAME)) {
+            FURI_LOG_W(TAG, "Default KeeLoq keystore not loaded (SD missing or absent)");
+        }
+        subghz_environment_load_keystore(engine->subghz_env, SUBGHZ_KEYSTORE_DIR_USER_NAME);
+    } else {
+        FURI_LOG_W(TAG, "Skipping KeeLoq keystore due to low heap");
     }
-    subghz_environment_load_keystore(engine->subghz_env, SUBGHZ_KEYSTORE_DIR_USER_NAME);
     subghz_environment_set_came_atomo_rainbow_table_file_name(
         engine->subghz_env, SUBGHZ_CAME_ATOMO_DIR_NAME);
     subghz_environment_set_alutech_at_4n_rainbow_table_file_name(
@@ -263,6 +285,7 @@ static void scanner_init_subghz_stack(ScannerEngine* engine) {
         engine->subghz_env, SUBGHZ_NICE_FLOR_S_DIR_NAME);
 
     engine->subghz_receiver = subghz_receiver_alloc_init(engine->subghz_env);
+    FURI_LOG_I(TAG, "Free heap after SubGhz init: %u", (unsigned)memmgr_get_free_heap());
     subghz_receiver_set_filter(engine->subghz_receiver, SubGhzProtocolFlag_Decodable);
     subghz_receiver_set_rx_callback(engine->subghz_receiver, subghz_rx_decoded_cb, engine);
 

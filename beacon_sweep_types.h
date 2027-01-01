@@ -5,14 +5,15 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 
-#define BEACON_MAX_FINDINGS    64
-#define BEACON_KEY_LEN         44
-#define BEACON_MOD_LEN         12
-#define BEACON_PROTO_LEN       32
-#define BEACON_LABEL_LEN       32
-#define BEACON_SUMMARY_LEN     96
-#define BEACON_RAW_PAYLOAD_MAX 16
+#define BEACON_MAX_FINDINGS    48
+#define BEACON_KEY_LEN         36
+#define BEACON_MOD_LEN         8
+#define BEACON_PROTO_LEN       24
+#define BEACON_LABEL_LEN       24
+#define BEACON_SUMMARY_LEN     64
+#define BEACON_RAW_PAYLOAD_MAX 8
 #define BEACON_SUB_DATA_MAX    384
 
 #define BEACON_LOG_DIR         "/ext/apps_data/beacon_sweep"
@@ -52,8 +53,8 @@ typedef struct {
     int8_t rssi_best;
     uint32_t hit_count;
     DateTime last_seen;
-    bool has_sub_data;
-    char sub_data[BEACON_SUB_DATA_MAX];
+    /* Heap-allocated .sub text ONLY for decoded findings (NULL for RAW) */
+    char* sub_data;
 } BeaconFinding;
 
 typedef struct {
@@ -124,6 +125,18 @@ static inline void beacon_config_set_defaults(BeaconSweepConfig* cfg) {
     cfg->subghz_raw_rssi_threshold = -82;
 }
 
+static inline char* beacon_dup_sub_data(const char* src) {
+    if(!src || src[0] == '\0') return NULL;
+    if(memmgr_get_free_heap() < 8192) return NULL;
+    size_t len = strlen(src);
+    if(len >= BEACON_SUB_DATA_MAX) len = BEACON_SUB_DATA_MAX - 1;
+    char* copy = malloc(len + 1);
+    if(!copy) return NULL;
+    memcpy(copy, src, len);
+    copy[len] = '\0';
+    return copy;
+}
+
 static inline BeaconStore* beacon_store_alloc(void) {
     BeaconStore* store = malloc(sizeof(BeaconStore));
     furi_check(store != NULL);
@@ -133,26 +146,33 @@ static inline BeaconStore* beacon_store_alloc(void) {
     return store;
 }
 
-static inline void beacon_store_free(BeaconStore* store) {
-    if(!store) return;
-    if(store->mutex) {
-        furi_mutex_free(store->mutex);
-    }
-    free(store);
-}
-
 static inline void beacon_store_clear(BeaconStore* store) {
     if(!store) return;
     furi_mutex_acquire(store->mutex, FuriWaitForever);
+    for(size_t i = 0; i < store->count; i++) {
+        if(store->items[i].sub_data) {
+            free(store->items[i].sub_data);
+            store->items[i].sub_data = NULL;
+        }
+    }
     store->count = 0;
     store->total_hits = 0;
     store->generation++;
     furi_mutex_release(store->mutex);
 }
 
+static inline void beacon_store_free(BeaconStore* store) {
+    if(!store) return;
+    beacon_store_clear(store);
+    if(store->mutex) {
+        furi_mutex_free(store->mutex);
+    }
+    free(store);
+}
+
 /**
  * Insert or update a deduplicated finding in RAM.
- * Returns true if this was a newly discovered entry, false if it updated an existing entry.
+ * Copies incoming->sub_data (caller retains ownership of incoming->sub_data).
  */
 static inline bool beacon_store_upsert(
     BeaconStore* store,
@@ -188,14 +208,21 @@ static inline bool beacon_store_upsert(
             memcpy(dst->raw_payload, incoming->raw_payload, copy_len);
             dst->raw_payload_len = copy_len;
         }
-        if(incoming->has_sub_data) {
-            strlcpy(dst->sub_data, incoming->sub_data, BEACON_SUB_DATA_MAX);
-            dst->has_sub_data = true;
+        if(incoming->sub_data && incoming->sub_data[0] != '\0') {
+            char* dup = beacon_dup_sub_data(incoming->sub_data);
+            if(dup) {
+                if(dst->sub_data) free(dst->sub_data);
+                dst->sub_data = dup;
+            }
         }
         hits = dst->hit_count;
     } else {
         size_t insert_idx = store->count;
         if(store->count >= BEACON_MAX_FINDINGS) {
+            if(store->items[0].sub_data) {
+                free(store->items[0].sub_data);
+                store->items[0].sub_data = NULL;
+            }
             memmove(
                 &store->items[0],
                 &store->items[1],
@@ -207,6 +234,7 @@ static inline bool beacon_store_upsert(
 
         BeaconFinding* dst = &store->items[insert_idx];
         memcpy(dst, incoming, sizeof(BeaconFinding));
+        dst->sub_data = beacon_dup_sub_data(incoming->sub_data);
         dst->hit_count = 1;
         dst->rssi_best = incoming->rssi_last;
         is_new = true;

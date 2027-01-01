@@ -243,9 +243,10 @@ void beacon_logger_close(BeaconLogger* logger) {
 bool beacon_logger_save_sub_file(
     BeaconLogger* logger,
     const BeaconFinding* finding,
+    const char* sub_data,
     char* out_name,
     size_t out_name_size) {
-    if(!logger || !finding || !finding->has_sub_data || finding->sub_data[0] == '\0') {
+    if(!logger || !finding || !sub_data || sub_data[0] == '\0') {
         return false;
     }
 
@@ -294,8 +295,8 @@ bool beacon_logger_save_sub_file(
     File* sub_file = storage_file_alloc(logger->storage);
     bool ok = false;
     if(storage_file_open(sub_file, full_path, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
-        size_t data_len = strlen(finding->sub_data);
-        size_t written = storage_file_write(sub_file, finding->sub_data, data_len);
+        size_t data_len = strlen(sub_data);
+        size_t written = storage_file_write(sub_file, sub_data, data_len);
         bool synced = storage_file_sync(sub_file);
         ok = (written == data_len) && synced;
     }

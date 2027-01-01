@@ -38,5 +38,6 @@ void beacon_logger_close(BeaconLogger* logger);
 bool beacon_logger_save_sub_file(
     BeaconLogger* logger,
     const BeaconFinding* finding,
+    const char* sub_data,
     char* out_name,
     size_t out_name_size);
