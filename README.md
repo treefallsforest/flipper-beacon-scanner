@@ -116,4 +116,4 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Legal Notice
 
-This software is a passive receive-only RF scanner intended for educational, research, and personal diagnostic purposes. Ensure you comply with local radio and privacy regulations when monitoring RF signals.
+This software is a passive receive-only Sub-GHz RF scanner with optional local SD card logging and file saving, intended strictly for educational, research, personal diagnostic, and authorized backup purposes. Ensure you comply with all applicable local radio, telecommunications, and privacy laws, and only capture or store signals from devices you own or are explicitly authorized to monitor.
