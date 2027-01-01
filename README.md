@@ -21,7 +21,7 @@ The application sequentially sweeps all major Sub-GHz frequency and modulation b
 
 ### 2. Signal Decoding & Deduplication (`beacon_sweep_types.h`, `scanner_engine.c`)
 - **Built-in Protocol Decoding**: Uses Flipper Zero's `subghz_protocol_registry` via `SubGhzReceiver` and `SubGhzWorker` to decode recognized Sub-GHz protocols (remotes, weather stations, sensors, etc.) and extract protocol names, decoded payload summaries, and hashes.
-- **RAW Carrier Fallback**: When RSSI exceeds the user-configurable RF threshold (default `-82 dBm`, adjustable `-90 dB` to `-65 dB`) without a known protocol decode, logs a `RAW/Unknown` carrier hit for that frequency and modulation.
+- **Optional RAW Carrier Fallback**: When `RAW Detect` is enabled (default `ON`) and RSSI exceeds the user-configurable RF threshold (default `-82 dBm`, adjustable `-90 dB` to `-65 dB`) without a known protocol decode, logs a `RAW/Unknown` carrier hit. Disable `RAW Detect` in Settings to show and alert only on decoded protocol signals.
 - **RAM-Safe Deduplicated Store**: Mutex-protected table capped at `64` unique findings (`BEACON_MAX_FINDINGS`) with FIFO eviction when full. Repeated detections update `last_seen`, `hit_count`, latest `RSSI`, and peak `RSSI` in place.
 
 ### 3. Band-Specific Audio, RGB LED & Vibration Alerts (`notifier.c`)
@@ -41,7 +41,7 @@ Each Sub-GHz band has its own distinct melody and RGB LED color so you immediate
 ### 4. Multi-View GUI (`views/`)
 - **Live List View**: Clean header bar with a 1 px divider showing active band, remaining dwell countdown, and unique count (`#N`), paired with a scrollable list (`315`/`433`/`868`/`915` | pixel-fitted label | RSSI) browsable freely while scanning continues. When empty, displays a **live RSSI readout and signal bar** so you can verify RF reception in real time.
 - **Detail View (`OK`)**: Scrollable view showing protocol, frequency, modulation, latest & peak RSSI, hit count, timestamp, decoded info, and hash, with an option to save decoded findings to the SD card (`OK`). Pressing `Back` returns to the live list without stopping the scan.
-- **Settings Menu (`Left`)**: Control scan state (`Running`/`Paused`/`Stopped`), dwell time, RF threshold (`-90dB` to `-65dB`), individual band toggles (`315.00 AM`, `433.92 AM`, `433.92 FM`, `868.35 AM`, `868.35 FM`, `915.00 FM`), `Sound Alerts`, `Repeat Beep`, `Vibro`, `SD Logging`, and `Clear List`.
+- **Settings Menu (`Left`)**: Control scan state (`Running`/`Paused`/`Stopped`), dwell time, `RAW Detect` (`ON`/`OFF`), RF threshold (`-90dB` to `-65dB`), individual band toggles (`315.00 AM`, `433.92 AM`, `433.92 FM`, `868.35 AM`, `868.35 FM`, `915.00 FM`), `Sound Alerts`, `Repeat Beep`, `Vibro`, `SD Logging`, and `Clear List`.
 
 ### 5. SD Card CSV Logging & Fault Recovery (`logger.c`, `scanner_engine.c`)
 - **Timestamped CSV Output**: Logs to `/ext/apps_data/beacon_sweep/log_YYYYMMDD_HHMMSS.csv` with columns:

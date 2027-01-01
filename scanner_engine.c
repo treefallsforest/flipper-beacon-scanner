@@ -382,9 +382,10 @@ static int32_t scanner_worker_thread(void* context) {
                 if(!live_cfg.target_enabled[target]) break;
                 dwell_ms = (uint32_t)live_cfg.dwell_time_sec * 1000UL;
 
-                /* Record RAW/Unknown carrier burst if RSSI exceeds threshold without protocol decode */
+                /* Record RAW/Unknown carrier burst if enabled and RSSI exceeds threshold without protocol decode */
                 uint32_t now_tick = furi_get_tick();
-                if(rssi >= live_cfg.subghz_raw_rssi_threshold &&
+                if(live_cfg.raw_detect_enabled &&
+                   rssi >= live_cfg.subghz_raw_rssi_threshold &&
                    (now_tick - engine->last_subghz_decode_tick) > 800UL &&
                    (now_tick - last_raw_report_tick) > 1200UL) {
                     last_raw_report_tick = now_tick;

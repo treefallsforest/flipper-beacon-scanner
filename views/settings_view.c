@@ -16,6 +16,7 @@ static const char* k_on_off_labels[] = {"OFF", "ON"};
 enum {
     SettingsRowScan = 0,
     SettingsRowDwell,
+    SettingsRowRawDetect,
     SettingsRowRfThresh,
     SettingsRow315Am,
     SettingsRow433Am,
@@ -34,6 +35,7 @@ struct SettingsView {
     VariableItemList* list;
     VariableItem* item_scan;
     VariableItem* item_dwell;
+    VariableItem* item_raw_detect;
     VariableItem* item_rf_thresh;
     VariableItem* item_band[ScanTargetCount];
     VariableItem* item_sound;
@@ -80,6 +82,17 @@ static void settings_dwell_changed(VariableItem* item) {
     if(idx >= DWELL_OPTION_COUNT) idx = 1;
     instance->config.dwell_time_sec = k_dwell_options[idx];
     variable_item_set_current_value_text(item, k_dwell_labels[idx]);
+    if(instance->callbacks.on_config_change) {
+        instance->callbacks.on_config_change(&instance->config, instance->cb_context);
+    }
+}
+
+static void settings_raw_detect_changed(VariableItem* item) {
+    SettingsView* instance = variable_item_get_context(item);
+    uint8_t idx = variable_item_get_current_value_index(item);
+    bool enabled = (idx != 0);
+    instance->config.raw_detect_enabled = enabled;
+    variable_item_set_current_value_text(item, k_on_off_labels[enabled ? 1 : 0]);
     if(instance->callbacks.on_config_change) {
         instance->callbacks.on_config_change(&instance->config, instance->cb_context);
     }
@@ -207,6 +220,8 @@ SettingsView* settings_view_alloc(const BeaconSweepConfig* initial_config) {
         variable_item_list_add(instance->list, "Scan", 3, settings_scan_changed, instance);
     instance->item_dwell = variable_item_list_add(
         instance->list, "Dwell Time", DWELL_OPTION_COUNT, settings_dwell_changed, instance);
+    instance->item_raw_detect = variable_item_list_add(
+        instance->list, "RAW Detect", 2, settings_raw_detect_changed, instance);
     instance->item_rf_thresh = variable_item_list_add(
         instance->list, "RF Thresh", THRESH_OPTION_COUNT, settings_rf_thresh_changed, instance);
     instance->item_band[ScanTargetSub315Am] =
@@ -272,6 +287,10 @@ void settings_view_sync_state(
     uint8_t d_idx = dwell_to_index(instance->config.dwell_time_sec);
     variable_item_set_current_value_index(instance->item_dwell, d_idx);
     variable_item_set_current_value_text(instance->item_dwell, k_dwell_labels[d_idx]);
+
+    uint8_t raw_v = instance->config.raw_detect_enabled ? 1 : 0;
+    variable_item_set_current_value_index(instance->item_raw_detect, raw_v);
+    variable_item_set_current_value_text(instance->item_raw_detect, k_on_off_labels[raw_v]);
 
     uint8_t t_idx = thresh_to_index(instance->config.subghz_raw_rssi_threshold);
     variable_item_set_current_value_index(instance->item_rf_thresh, t_idx);
