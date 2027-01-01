@@ -24,19 +24,15 @@ static const char* k_on_off_labels[] = {"OFF", "ON"};
 #define SETTINGS_ROW_SD_LOG     (SETTINGS_ROW_SOUND + 3u)
 #define SETTINGS_ROW_CLEAR      (SETTINGS_ROW_SOUND + 4u)
 
+/**
+ * NOTE: VariableItemList stores items in a growing dynamic array.
+ * Pointers returned by variable_item_list_add() are invalidated when the array
+ * grows (e.g. past 16 items). Therefore we NEVER cache VariableItem* pointers
+ * across add calls; we configure each item immediately upon adding and rebuild
+ * cleanly in settings_view_sync_state().
+ */
 struct SettingsView {
     VariableItemList* list;
-    VariableItem* item_scan;
-    VariableItem* item_dwell;
-    VariableItem* item_raw_detect;
-    VariableItem* item_rf_thresh;
-    VariableItem* item_band[ScanTargetCount];
-    VariableItem* item_sound;
-    VariableItem* item_repeat_sound;
-    VariableItem* item_vibro;
-    VariableItem* item_sd_log;
-    VariableItem* item_clear;
-
     ScanState scan_state;
     BeaconSweepConfig config;
 
@@ -104,17 +100,17 @@ static void settings_rf_thresh_changed(VariableItem* item) {
 
 static void settings_band_changed(VariableItem* item) {
     SettingsView* instance = variable_item_get_context(item);
-    for(size_t i = 0; i < ScanTargetCount; i++) {
-        if(instance->item_band[i] == item) {
-            uint8_t idx = variable_item_get_current_value_index(item);
-            bool enabled = (idx != 0);
-            instance->config.target_enabled[i] = enabled;
-            variable_item_set_current_value_text(item, k_on_off_labels[enabled ? 1 : 0]);
-            if(instance->callbacks.on_config_change) {
-                instance->callbacks.on_config_change(&instance->config, instance->cb_context);
-            }
-            return;
-        }
+    uint8_t row = variable_item_list_get_selected_item_index(instance->list);
+    if(row < SETTINGS_ROW_BANDS_BASE) return;
+    size_t band_idx = (size_t)(row - SETTINGS_ROW_BANDS_BASE);
+    if(band_idx >= ScanTargetCount) return;
+
+    uint8_t idx = variable_item_get_current_value_index(item);
+    bool enabled = (idx != 0);
+    instance->config.target_enabled[band_idx] = enabled;
+    variable_item_set_current_value_text(item, k_on_off_labels[enabled ? 1 : 0]);
+    if(instance->callbacks.on_config_change) {
+        instance->callbacks.on_config_change(&instance->config, instance->cb_context);
     }
 }
 
@@ -162,6 +158,73 @@ static void settings_sd_log_changed(VariableItem* item) {
     }
 }
 
+static void settings_view_populate(SettingsView* instance, uint8_t keep_selected) {
+    variable_item_list_reset(instance->list);
+
+    VariableItem* item =
+        variable_item_list_add(instance->list, "Scan", 3, settings_scan_changed, instance);
+    variable_item_set_current_value_index(item, (uint8_t)instance->scan_state);
+    variable_item_set_current_value_text(item, k_scan_state_labels[instance->scan_state]);
+
+    uint8_t d_idx = dwell_to_index(instance->config.dwell_time_sec);
+    item = variable_item_list_add(
+        instance->list, "Dwell Time", DWELL_OPTION_COUNT, settings_dwell_changed, instance);
+    variable_item_set_current_value_index(item, d_idx);
+    variable_item_set_current_value_text(item, k_dwell_labels[d_idx]);
+
+    uint8_t raw_v = instance->config.raw_detect_enabled ? 1 : 0;
+    item = variable_item_list_add(
+        instance->list, "RAW Detect", 2, settings_raw_detect_changed, instance);
+    variable_item_set_current_value_index(item, raw_v);
+    variable_item_set_current_value_text(item, k_on_off_labels[raw_v]);
+
+    uint8_t t_idx = thresh_to_index(instance->config.subghz_raw_rssi_threshold);
+    item = variable_item_list_add(
+        instance->list, "RF Thresh", THRESH_OPTION_COUNT, settings_rf_thresh_changed, instance);
+    variable_item_set_current_value_index(item, t_idx);
+    variable_item_set_current_value_text(item, k_thresh_labels[t_idx]);
+
+    for(size_t i = 0; i < ScanTargetCount; i++) {
+        uint8_t v = instance->config.target_enabled[i] ? 1 : 0;
+        item = variable_item_list_add(
+            instance->list,
+            scan_target_short_name((ScanTargetId)i),
+            2,
+            settings_band_changed,
+            instance);
+        variable_item_set_current_value_index(item, v);
+        variable_item_set_current_value_text(item, k_on_off_labels[v]);
+    }
+
+    uint8_t snd_v = instance->config.sound_enabled ? 1 : 0;
+    item =
+        variable_item_list_add(instance->list, "Sound Alerts", 2, settings_sound_changed, instance);
+    variable_item_set_current_value_index(item, snd_v);
+    variable_item_set_current_value_text(item, k_on_off_labels[snd_v]);
+
+    uint8_t rep_v = instance->config.repeat_sound_enabled ? 1 : 0;
+    item = variable_item_list_add(
+        instance->list, "Repeat Beep", 2, settings_repeat_sound_changed, instance);
+    variable_item_set_current_value_index(item, rep_v);
+    variable_item_set_current_value_text(item, k_on_off_labels[rep_v]);
+
+    uint8_t vib_v = instance->config.vibro_enabled ? 1 : 0;
+    item = variable_item_list_add(instance->list, "Vibro", 2, settings_vibro_changed, instance);
+    variable_item_set_current_value_index(item, vib_v);
+    variable_item_set_current_value_text(item, k_on_off_labels[vib_v]);
+
+    uint8_t log_v = instance->config.sd_logging_enabled ? 1 : 0;
+    item =
+        variable_item_list_add(instance->list, "SD Logging", 2, settings_sd_log_changed, instance);
+    variable_item_set_current_value_index(item, log_v);
+    variable_item_set_current_value_text(item, k_on_off_labels[log_v]);
+
+    item = variable_item_list_add(instance->list, "Clear List", 1, NULL, instance);
+    variable_item_set_current_value_text(item, "[OK]");
+
+    variable_item_list_set_selected_item(instance->list, keep_selected);
+}
+
 static void settings_enter_cb(void* context, uint32_t index) {
     SettingsView* instance = context;
     if(index == SETTINGS_ROW_CLEAR) {
@@ -172,8 +235,7 @@ static void settings_enter_cb(void* context, uint32_t index) {
         ScanState next =
             (instance->scan_state == ScanStateRunning) ? ScanStatePaused : ScanStateRunning;
         instance->scan_state = next;
-        variable_item_set_current_value_index(instance->item_scan, (uint8_t)next);
-        variable_item_set_current_value_text(instance->item_scan, k_scan_state_labels[next]);
+        settings_view_populate(instance, SETTINGS_ROW_SCAN);
         if(instance->callbacks.on_scan_state_change) {
             instance->callbacks.on_scan_state_change(next, instance->cb_context);
         }
@@ -195,36 +257,7 @@ SettingsView* settings_view_alloc(const BeaconSweepConfig* initial_config) {
     instance->list = variable_item_list_alloc();
     variable_item_list_set_enter_callback(instance->list, settings_enter_cb, instance);
 
-    instance->item_scan =
-        variable_item_list_add(instance->list, "Scan", 3, settings_scan_changed, instance);
-    instance->item_dwell = variable_item_list_add(
-        instance->list, "Dwell Time", DWELL_OPTION_COUNT, settings_dwell_changed, instance);
-    instance->item_raw_detect = variable_item_list_add(
-        instance->list, "RAW Detect", 2, settings_raw_detect_changed, instance);
-    instance->item_rf_thresh = variable_item_list_add(
-        instance->list, "RF Thresh", THRESH_OPTION_COUNT, settings_rf_thresh_changed, instance);
-
-    for(size_t i = 0; i < ScanTargetCount; i++) {
-        instance->item_band[i] = variable_item_list_add(
-            instance->list,
-            scan_target_short_name((ScanTargetId)i),
-            2,
-            settings_band_changed,
-            instance);
-    }
-
-    instance->item_sound =
-        variable_item_list_add(instance->list, "Sound Alerts", 2, settings_sound_changed, instance);
-    instance->item_repeat_sound = variable_item_list_add(
-        instance->list, "Repeat Beep", 2, settings_repeat_sound_changed, instance);
-    instance->item_vibro =
-        variable_item_list_add(instance->list, "Vibro", 2, settings_vibro_changed, instance);
-    instance->item_sd_log =
-        variable_item_list_add(instance->list, "SD Logging", 2, settings_sd_log_changed, instance);
-    instance->item_clear = variable_item_list_add(instance->list, "Clear List", 1, NULL, instance);
-    variable_item_set_current_value_text(instance->item_clear, "[OK]");
-
-    settings_view_sync_state(instance, instance->scan_state, &instance->config);
+    settings_view_populate(instance, 0);
     return instance;
 }
 
@@ -253,45 +286,10 @@ void settings_view_sync_state(
     ScanState state,
     const BeaconSweepConfig* config) {
     if(!instance) return;
+    uint8_t sel = variable_item_list_get_selected_item_index(instance->list);
     instance->scan_state = state;
     if(config) {
         instance->config = *config;
     }
-
-    variable_item_set_current_value_index(instance->item_scan, (uint8_t)state);
-    variable_item_set_current_value_text(instance->item_scan, k_scan_state_labels[state]);
-
-    uint8_t d_idx = dwell_to_index(instance->config.dwell_time_sec);
-    variable_item_set_current_value_index(instance->item_dwell, d_idx);
-    variable_item_set_current_value_text(instance->item_dwell, k_dwell_labels[d_idx]);
-
-    uint8_t raw_v = instance->config.raw_detect_enabled ? 1 : 0;
-    variable_item_set_current_value_index(instance->item_raw_detect, raw_v);
-    variable_item_set_current_value_text(instance->item_raw_detect, k_on_off_labels[raw_v]);
-
-    uint8_t t_idx = thresh_to_index(instance->config.subghz_raw_rssi_threshold);
-    variable_item_set_current_value_index(instance->item_rf_thresh, t_idx);
-    variable_item_set_current_value_text(instance->item_rf_thresh, k_thresh_labels[t_idx]);
-
-    for(size_t i = 0; i < ScanTargetCount; i++) {
-        uint8_t v = instance->config.target_enabled[i] ? 1 : 0;
-        variable_item_set_current_value_index(instance->item_band[i], v);
-        variable_item_set_current_value_text(instance->item_band[i], k_on_off_labels[v]);
-    }
-
-    uint8_t snd_v = instance->config.sound_enabled ? 1 : 0;
-    variable_item_set_current_value_index(instance->item_sound, snd_v);
-    variable_item_set_current_value_text(instance->item_sound, k_on_off_labels[snd_v]);
-
-    uint8_t rep_v = instance->config.repeat_sound_enabled ? 1 : 0;
-    variable_item_set_current_value_index(instance->item_repeat_sound, rep_v);
-    variable_item_set_current_value_text(instance->item_repeat_sound, k_on_off_labels[rep_v]);
-
-    uint8_t vib_v = instance->config.vibro_enabled ? 1 : 0;
-    variable_item_set_current_value_index(instance->item_vibro, vib_v);
-    variable_item_set_current_value_text(instance->item_vibro, k_on_off_labels[vib_v]);
-
-    uint8_t log_v = instance->config.sd_logging_enabled ? 1 : 0;
-    variable_item_set_current_value_index(instance->item_sd_log, log_v);
-    variable_item_set_current_value_text(instance->item_sd_log, k_on_off_labels[log_v]);
+    settings_view_populate(instance, sel);
 }
