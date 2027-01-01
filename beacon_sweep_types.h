@@ -40,6 +40,35 @@ typedef enum {
     ScanStatePaused,
 } ScanState;
 
+typedef enum {
+    AutoSaveOff = 0,
+    AutoSaveStatic,
+    AutoSaveAll,
+} AutoSaveMode;
+
+typedef enum {
+    SignalKindRaw = 0,
+    SignalKindStatic,
+    SignalKindDynamic,
+    SignalKindSensor,
+    SignalKindOther,
+} SignalKind;
+
+static inline const char* signal_kind_str(SignalKind kind) {
+    switch(kind) {
+    case SignalKindStatic:
+        return "Static";
+    case SignalKindDynamic:
+        return "Dynamic";
+    case SignalKindSensor:
+        return "Sensor";
+    case SignalKindRaw:
+        return "RAW";
+    default:
+        return "Other";
+    }
+}
+
 typedef struct {
     char key[BEACON_KEY_LEN];
     uint32_t frequency_hz;
@@ -53,6 +82,7 @@ typedef struct {
     int8_t rssi_best;
     uint32_t hit_count;
     DateTime last_seen;
+    SignalKind kind;
     /* Heap-allocated .sub text ONLY for decoded findings (NULL for RAW) */
     char* sub_data;
     bool sub_saved;
@@ -62,7 +92,7 @@ typedef struct {
     uint16_t dwell_time_sec;
     bool target_enabled[ScanTargetCount];
     bool sd_logging_enabled;
-    bool auto_save_sub_enabled;
+    AutoSaveMode auto_save_mode;
     bool sound_enabled;
     bool repeat_sound_enabled;
     bool vibro_enabled;
@@ -120,7 +150,7 @@ static inline void beacon_config_set_defaults(BeaconSweepConfig* cfg) {
         cfg->target_enabled[i] = true;
     }
     cfg->sd_logging_enabled = true;
-    cfg->auto_save_sub_enabled = false;
+    cfg->auto_save_mode = AutoSaveOff;
     cfg->sound_enabled = true;
     cfg->repeat_sound_enabled = true;
     cfg->vibro_enabled = true;

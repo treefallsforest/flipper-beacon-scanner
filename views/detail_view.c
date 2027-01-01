@@ -90,12 +90,14 @@ void detail_view_set_finding(
     furi_string_cat_printf(
         instance->text,
         "Proto: %s\n"
+        "Kind: %s\n"
         "Freq: %lu.%02lu MHz\n"
         "Mod: %s\n"
         "RSSI: %d dBm (Max %d)\n"
         "Hits: %lu\n"
         "Seen: %04u-%02u-%02u %02u:%02u:%02u\n",
         finding->protocol,
+        signal_kind_str(finding->kind),
         (unsigned long)mhz,
         (unsigned long)khz,
         finding->modulation,

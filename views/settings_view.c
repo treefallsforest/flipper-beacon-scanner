@@ -11,6 +11,7 @@ static const char* k_thresh_labels[] = {"-90dB", "-85dB", "-82dB", "-78dB", "-72
 #define THRESH_OPTION_COUNT (sizeof(k_thresh_options) / sizeof(k_thresh_options[0]))
 
 static const char* k_scan_state_labels[] = {"Stopped", "Running", "Paused"};
+static const char* k_auto_save_labels[] = {"OFF", "Static", "All"};
 static const char* k_on_off_labels[] = {"OFF", "ON"};
 
 #define SETTINGS_ROW_SCAN       0u
@@ -162,9 +163,9 @@ static void settings_sd_log_changed(VariableItem* item) {
 static void settings_auto_save_changed(VariableItem* item) {
     SettingsView* instance = variable_item_get_context(item);
     uint8_t idx = variable_item_get_current_value_index(item);
-    bool enabled = (idx != 0);
-    instance->config.auto_save_sub_enabled = enabled;
-    variable_item_set_current_value_text(item, k_on_off_labels[enabled ? 1 : 0]);
+    if(idx > AutoSaveAll) idx = AutoSaveOff;
+    instance->config.auto_save_mode = (AutoSaveMode)idx;
+    variable_item_set_current_value_text(item, k_auto_save_labels[idx]);
     if(instance->callbacks.on_config_change) {
         instance->callbacks.on_config_change(&instance->config, instance->cb_context);
     }
@@ -231,11 +232,12 @@ static void settings_view_populate(SettingsView* instance, uint8_t keep_selected
     variable_item_set_current_value_index(item, log_v);
     variable_item_set_current_value_text(item, k_on_off_labels[log_v]);
 
-    uint8_t auto_v = instance->config.auto_save_sub_enabled ? 1 : 0;
+    uint8_t auto_v = (uint8_t)instance->config.auto_save_mode;
+    if(auto_v > AutoSaveAll) auto_v = AutoSaveOff;
     item = variable_item_list_add(
-        instance->list, "Auto Save", 2, settings_auto_save_changed, instance);
+        instance->list, "Auto Save", 3, settings_auto_save_changed, instance);
     variable_item_set_current_value_index(item, auto_v);
-    variable_item_set_current_value_text(item, k_on_off_labels[auto_v]);
+    variable_item_set_current_value_text(item, k_auto_save_labels[auto_v]);
 
     item = variable_item_list_add(instance->list, "Clear List", 1, NULL, instance);
     variable_item_set_current_value_text(item, "[OK]");

@@ -122,8 +122,11 @@ static void scanner_process_finding(ScannerEngine* engine, BeaconFinding* findin
         beacon_logger_log_finding(engine->logger, finding);
     }
 
-    /* Auto-save newly discovered decoded (non-RAW) findings as .sub files if enabled */
-    if(engine->logger && cfg.auto_save_sub_enabled && is_new && finding->sub_data &&
+    /* Auto-save newly discovered decoded findings according to AutoSaveMode */
+    bool should_auto_save =
+        (cfg.auto_save_mode == AutoSaveAll) ||
+        (cfg.auto_save_mode == AutoSaveStatic && finding->kind == SignalKindStatic);
+    if(engine->logger && should_auto_save && is_new && finding->sub_data &&
        finding->sub_data[0] != '\0') {
         if(beacon_logger_save_sub_file(engine->logger, finding, finding->sub_data, NULL, 0)) {
             beacon_store_mark_saved(engine->store, finding->key);
@@ -174,6 +177,18 @@ static void subghz_rx_decoded_cb(
     BeaconFinding* finding = &engine->cb_finding_scratch;
     memset(finding, 0, sizeof(BeaconFinding));
     finding->frequency_hz = spec->frequency_hz;
+
+    const SubGhzProtocol* proto = decoder_base->protocol;
+    if(proto->type == SubGhzProtocolTypeStatic &&
+       ((proto->flag & SubGhzProtocolFlag_Send) != 0) && proto->encoder != NULL) {
+        finding->kind = SignalKindStatic;
+    } else if(proto->type == SubGhzProtocolTypeDynamic) {
+        finding->kind = SignalKindDynamic;
+    } else if(proto->type == SubGhzProtocolWeatherStation) {
+        finding->kind = SignalKindSensor;
+    } else {
+        finding->kind = SignalKindOther;
+    }
 
     size_t j = 0;
     for(size_t i = 0; raw_text[i] != '\0' && (j + 1) < sizeof(finding->payload_summary); i++) {
@@ -490,6 +505,7 @@ static int32_t scanner_worker_thread(void* context) {
                     BeaconFinding raw_f;
                     memset(&raw_f, 0, sizeof(raw_f));
                     raw_f.frequency_hz = spec->frequency_hz;
+                    raw_f.kind = SignalKindRaw;
                     uint32_t mhz = spec->frequency_hz / 1000000UL;
                     uint32_t khz = (spec->frequency_hz % 1000000UL) / 10000UL;
                     snprintf(
