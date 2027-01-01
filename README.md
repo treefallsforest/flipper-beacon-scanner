@@ -22,7 +22,7 @@ The application sequentially sweeps all major Sub-GHz frequency and modulation b
 
 ### 2. Signal Decoding & Deduplication (`beacon_sweep_types.h`, `scanner_engine.c`)
 - **Full Built-in Protocol Decoding + Keystores**: Uses Flipper Zero's complete `subghz_protocol_registry` and automatically loads SD card KeeLoq manufacturer keystores (`keeloq_mfcodes`, `keeloq_mfcodes_user`) and rainbow tables (`came_atomo`, `alutech_at_4n`, `nice_flor_s`) when available, maximizing decoded protocol recognition.
-- **Optional RAW Carrier Fallback**: When `RAW Detect` is enabled (default `ON`) and RSSI exceeds the user-configurable RF threshold (default `-82 dBm`, adjustable `-90 dB` to `-65 dB`) without a known protocol decode, logs a `RAW/Unknown` carrier hit. Disable `RAW Detect` in Settings to show and alert only on decoded protocol signals.
+- **Optional RAW Carrier Fallback**: Disabled by default (`RAW Detect: OFF`) so only recognized, decoded protocol signals appear and alert. Enable `RAW Detect` in Settings to also log unrecognized carrier bursts above `RF Thresh` (default `-82 dBm`, adjustable `-90 dB` to `-65 dB`) as `RAW/Unknown`.
 - **RAM-Safe Deduplicated Store**: Mutex-protected table capped at `48` unique findings (`BEACON_MAX_FINDINGS`) with FIFO eviction when full. Repeated detections update `last_seen`, `hit_count`, latest `RSSI`, and peak `RSSI` in place.
 
 ### 3. Band-Specific Audio, RGB LED & Vibration Alerts (`notifier.c`)

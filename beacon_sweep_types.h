@@ -121,7 +121,7 @@ static inline void beacon_config_set_defaults(BeaconSweepConfig* cfg) {
     cfg->sound_enabled = true;
     cfg->repeat_sound_enabled = true;
     cfg->vibro_enabled = true;
-    cfg->raw_detect_enabled = true;
+    cfg->raw_detect_enabled = false;
     cfg->subghz_raw_rssi_threshold = -82;
 }
 
